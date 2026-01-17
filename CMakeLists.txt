@@ -9,6 +9,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
+# Example: cmake -B build-tsan -DSTREAMLOG_SANITIZE=thread
+set(STREAMLOG_SANITIZE "" CACHE STRING "Sanitizer to enable: address, undefined or thread")
+if(STREAMLOG_SANITIZE)
+  add_compile_options(-fsanitize=${STREAMLOG_SANITIZE} -fno-omit-frame-pointer -g)
+  add_link_options(-fsanitize=${STREAMLOG_SANITIZE})
+endif()
+
 find_package(Threads REQUIRED)
 
 add_library(streamlog STATIC
