@@ -17,6 +17,13 @@ public:
     // Call recover() before using a file that already has data.
     Segment(const std::filesystem::path& dir, std::uint64_t base_offset);
 
+    // Scans the file, verifies every record and rebuilds the index. Stops at
+    // the first invalid record and returns how many bytes were left unread.
+    std::uint64_t recover();
+
+    // Cuts off everything after the last valid record.
+    void truncate_tail();
+
     void append(const Record& record);
 
     // Returns a reader whose next record is the one at `offset`.

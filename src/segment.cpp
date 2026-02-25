@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <format>
 #include <iterator>
+#include <unistd.h>
 
 namespace streamlog {
 
@@ -15,6 +16,28 @@ Segment::Segment(const std::filesystem::path& dir, std::uint64_t base_offset)
 // Zero-padded so that listing the directory shows segments in offset order.
 std::filesystem::path Segment::file_name(std::uint64_t base_offset) {
     return std::format("{:020}.log", base_offset);
+}
+
+std::uint64_t Segment::recover() {
+    const off_t end = ::lseek(fd_.get(), 0, SEEK_END);
+    if (end < 0) throw_errno("lseek");
+    const auto file_size = static_cast<std::uint64_t>(end);
+
+    index_.clear();
+    size_ = 0;
+    next_offset_ = base_offset_;
+
+    RecordReader reader(fd_.get(), 0, file_size);
+    while (auto record = reader.next()) {
+        if (record->offset != next_offset_) break;  // offsets must have no gaps
+        track_record(record->offset, record_size(*record));
+    }
+    return file_size - size_;
+}
+
+void Segment::truncate_tail() {
+    if (::ftruncate(fd_.get(), static_cast<off_t>(size_)) < 0) throw_errno("ftruncate");
+    sync();
 }
 
 void Segment::append(const Record& record) {
