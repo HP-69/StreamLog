@@ -8,6 +8,8 @@
 #include "streamlog/bytes.hpp"
 #include "streamlog/crc32.hpp"
 #include "streamlog/file.hpp"
+#include "streamlog/record.hpp"
+#include "streamlog/segment.hpp"
 
 using namespace streamlog;
 namespace fs = std::filesystem;
@@ -92,4 +94,81 @@ TEST_F(FileTest, AtomicWriteReplacesContentAndLeavesNoTempFile) {
 
 TEST_F(FileTest, OpeningMissingFileThrows) {
     EXPECT_THROW(open_file(dir_ / "missing", O_RDONLY), std::system_error);
+}
+
+// --- Record format -----------------------------------------------------------
+
+using RecordTest = TempDirTest;
+
+TEST_F(RecordTest, HeaderLayoutMatchesTheSpec) {
+    const std::string bytes = encode_record({.offset = 5, .timestamp_ms = 9, .payload = "abc"});
+    ASSERT_EQ(bytes.size(), 24u + 3u);
+
+    ByteReader reader(bytes);
+    EXPECT_EQ(reader.get<std::uint64_t>(), 5u);  // offset
+    EXPECT_EQ(reader.get<std::uint32_t>(), 3u);  // length
+    EXPECT_EQ(reader.get<std::uint64_t>(), 9u);  // timestamp_ms
+    reader.get<std::uint32_t>();                 // checksum
+    EXPECT_EQ(reader.get_raw(3), "abc");
+}
+
+TEST_F(RecordTest, ReaderReturnsRecordsInOrder) {
+    // The middle payload is bigger than the reader's chunk size.
+    const std::string big(200'000, 'x');
+    const std::string bytes = encode_record({0, 1, "first"}) + encode_record({1, 2, big}) +
+                              encode_record({2, 3, ""});
+    UniqueFd fd = open_file(dir_ / "log", O_RDWR | O_CREAT);
+    write_at(fd.get(), bytes, 0);
+
+    RecordReader reader(fd.get(), 0, bytes.size());
+    EXPECT_EQ(reader.next()->payload, "first");
+    EXPECT_EQ(reader.next()->payload, big);
+    EXPECT_EQ(reader.next()->payload, "");
+    EXPECT_FALSE(reader.next().has_value());
+    EXPECT_EQ(reader.position(), bytes.size());
+}
+
+TEST_F(RecordTest, AnyFlippedByteIsDetected) {
+    const std::string good = encode_record({7, 1234, "payload"});
+    UniqueFd fd = open_file(dir_ / "log", O_RDWR | O_CREAT);
+    for (std::size_t i = 0; i < good.size(); ++i) {
+        std::string bad = good;
+        bad[i] ^= 0x01;
+        write_at(fd.get(), bad, 0);
+        EXPECT_FALSE(RecordReader(fd.get(), 0, bad.size()).next().has_value()) << "byte " << i;
+    }
+}
+
+// --- Segments ----------------------------------------------------------------
+
+using SegmentTest = TempDirTest;
+
+TEST_F(SegmentTest, FileIsNamedAfterItsBaseOffset) {
+    Segment segment(dir_, 42);
+    EXPECT_TRUE(fs::exists(dir_ / "00000000000000000042.log"));
+    EXPECT_EQ(segment.next_offset(), 42u);
+}
+
+TEST_F(SegmentTest, FindsEveryOffsetThroughTheSparseIndex) {
+    Segment segment(dir_, 1000);
+    for (std::uint64_t i = 1000; i < 1350; ++i) {
+        segment.append({i, 0, "message-" + std::to_string(i)});
+    }
+    for (std::uint64_t i = 1000; i < 1350; ++i) {
+        const auto record = segment.reader_at(i).next();
+        ASSERT_TRUE(record.has_value());
+        EXPECT_EQ(record->offset, i);
+        EXPECT_EQ(record->payload, "message-" + std::to_string(i));
+    }
+}
+
+TEST_F(SegmentTest, RecoverRebuildsStateFromTheFile) {
+    {
+        Segment segment(dir_, 0);
+        for (std::uint64_t i = 0; i < 250; ++i) segment.append({i, 0, std::to_string(i)});
+    }
+    Segment reopened(dir_, 0);
+    EXPECT_EQ(reopened.recover(), 0u);
+    EXPECT_EQ(reopened.next_offset(), 250u);
+    EXPECT_EQ(reopened.reader_at(249).next()->payload, "249");
 }
