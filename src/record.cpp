@@ -17,8 +17,8 @@ std::uint32_t record_checksum(std::uint64_t offset, std::uint64_t timestamp_ms,
     header.put(offset);
     header.put(static_cast<std::uint32_t>(payload.size()));
     header.put(timestamp_ms);
-    // Mixing the two CRCs avoids copying the payload next to the header.
-    return crc32(header.data()) ^ crc32(payload);
+    // Continuing the CRC avoids copying the payload next to the header.
+    return crc32(payload, crc32(header.data()));
 }
 
 }  // namespace

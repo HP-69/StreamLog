@@ -22,8 +22,8 @@ constexpr auto kTable = make_table();
 
 }  // namespace
 
-std::uint32_t crc32(std::string_view data) {
-    std::uint32_t crc = 0xFFFFFFFFu;
+std::uint32_t crc32(std::string_view data, std::uint32_t crc) {
+    crc ^= 0xFFFFFFFFu;
     for (char c : data) {
         crc = (crc >> 8) ^ kTable[(crc ^ static_cast<unsigned char>(c)) & 0xFF];
     }
