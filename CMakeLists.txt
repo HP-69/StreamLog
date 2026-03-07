@@ -20,6 +20,7 @@ find_package(Threads REQUIRED)
 
 add_library(streamlog STATIC
   src/crc32.cpp
+  src/file.cpp
 )
 target_include_directories(streamlog PUBLIC include)
 target_compile_options(streamlog PRIVATE -Wall -Wextra)
