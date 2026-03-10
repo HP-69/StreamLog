@@ -40,6 +40,7 @@ public:
     std::size_t segment_count() const;
 
 private:
+    void roll_segment();
     void add_segment(std::uint64_t base_offset);
     const Segment& segment_for(std::uint64_t offset) const;
 

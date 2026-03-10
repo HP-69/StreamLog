@@ -31,10 +31,21 @@ std::uint64_t Partition::append(std::string payload) {
     if (payload.size() > kMaxPayloadSize) throw std::length_error("payload too large");
 
     std::unique_lock lock(mutex_);
-    Segment& active = *segments_.back();
-    const Record record{active.next_offset(), now_ms(), std::move(payload)};
-    active.append(record);
+    const Record record{segments_.back()->next_offset(), now_ms(), std::move(payload)};
+
+    const std::uint64_t active_size = segments_.back()->size();
+    if (active_size > 0 && active_size + record_size(record) > max_segment_bytes_) {
+        roll_segment();
+    }
+    segments_.back()->append(record);
     return record.offset;
+}
+
+void Partition::roll_segment() {
+    // The old segment is complete, so make it durable before moving on. This is
+    // why recovery only ever has to repair the active segment.
+    segments_.back()->truncate_tail();
+    add_segment(segments_.back()->next_offset());
 }
 
 FetchResult Partition::fetch(std::uint64_t offset, std::size_t max_records,
