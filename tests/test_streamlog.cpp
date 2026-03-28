@@ -312,3 +312,33 @@ TEST_F(PartitionTest, RefusesToOpenWhenAnOlderSegmentIsCorrupt) {
     write_at(open_file(dir_ / Segment::file_name(0), O_RDWR).get(), "X", 30);
     EXPECT_THROW(Partition(dir_, 1024), std::runtime_error);
 }
+
+// --- Partition: concurrency --------------------------------------------------
+
+TEST_F(PartitionTest, ConcurrentAppendsAndFetchesStayConsistent) {
+    constexpr int kWriters = 4;
+    constexpr int kPerWriter = 1000;
+    constexpr std::uint64_t kTotal = kWriters * kPerWriter;
+    Partition partition(dir_, 16 * 1024);  // small, so rolling happens as well
+
+    std::vector<std::thread> threads;
+    for (int w = 0; w < kWriters; ++w) {
+        threads.emplace_back([&] { append_numbered(partition, kPerWriter); });
+    }
+    for (int r = 0; r < 4; ++r) {
+        threads.emplace_back([&] {
+            std::uint64_t next = 0;
+            while (next < kTotal) {
+                for (const Record& record : partition.fetch(next, 100, kNoLimit).records) {
+                    ASSERT_EQ(record.offset, next++);
+                }
+            }
+        });
+    }
+    threads.emplace_back([&] {
+        while (partition.end_offset() < kTotal) partition.sync();
+    });
+    for (auto& thread : threads) thread.join();
+
+    EXPECT_EQ(partition.end_offset(), kTotal);
+}
