@@ -31,10 +31,21 @@ public:
     static std::filesystem::path file_name(std::uint64_t base_offset);
 
 private:
+    // The index is sparse: it has one entry for every kIndexInterval records.
+    // A lookup finds the closest entry before the target and scans from there.
+    struct IndexEntry {
+        std::uint64_t offset;
+        std::uint64_t position;
+    };
+    static constexpr std::uint64_t kIndexInterval = 100;
+
+    void track_record(std::uint64_t offset, std::uint64_t bytes);
+
     UniqueFd fd_;
     std::uint64_t base_offset_;
     std::uint64_t next_offset_;
     std::uint64_t size_ = 0;
+    std::vector<IndexEntry> index_;
 };
 
 }  // namespace streamlog
