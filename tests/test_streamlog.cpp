@@ -9,6 +9,7 @@
 #include "streamlog/crc32.hpp"
 #include "streamlog/file.hpp"
 #include "streamlog/record.hpp"
+#include "streamlog/segment.hpp"
 
 using namespace streamlog;
 namespace fs = std::filesystem;
@@ -136,4 +137,38 @@ TEST_F(RecordTest, AnyFlippedByteIsDetected) {
         write_at(fd.get(), bad, 0);
         EXPECT_FALSE(RecordReader(fd.get(), 0, bad.size()).next().has_value()) << "byte " << i;
     }
+}
+
+// --- Segments ----------------------------------------------------------------
+
+using SegmentTest = TempDirTest;
+
+TEST_F(SegmentTest, FileIsNamedAfterItsBaseOffset) {
+    Segment segment(dir_, 42);
+    EXPECT_TRUE(fs::exists(dir_ / "00000000000000000042.log"));
+    EXPECT_EQ(segment.next_offset(), 42u);
+}
+
+TEST_F(SegmentTest, FindsEveryOffsetThroughTheSparseIndex) {
+    Segment segment(dir_, 1000);
+    for (std::uint64_t i = 1000; i < 1350; ++i) {
+        segment.append({i, 0, "message-" + std::to_string(i)});
+    }
+    for (std::uint64_t i = 1000; i < 1350; ++i) {
+        const auto record = segment.reader_at(i).next();
+        ASSERT_TRUE(record.has_value());
+        EXPECT_EQ(record->offset, i);
+        EXPECT_EQ(record->payload, "message-" + std::to_string(i));
+    }
+}
+
+TEST_F(SegmentTest, RecoverRebuildsStateFromTheFile) {
+    {
+        Segment segment(dir_, 0);
+        for (std::uint64_t i = 0; i < 250; ++i) segment.append({i, 0, std::to_string(i)});
+    }
+    Segment reopened(dir_, 0);
+    EXPECT_EQ(reopened.recover(), 0u);
+    EXPECT_EQ(reopened.next_offset(), 250u);
+    EXPECT_EQ(reopened.reader_at(249).next()->payload, "249");
 }
