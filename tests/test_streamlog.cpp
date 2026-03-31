@@ -3,11 +3,14 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <unistd.h>
+#include <vector>
 
 #include "streamlog/bytes.hpp"
 #include "streamlog/crc32.hpp"
 #include "streamlog/file.hpp"
+#include "streamlog/partition.hpp"
 #include "streamlog/record.hpp"
 #include "streamlog/segment.hpp"
 
@@ -31,6 +34,13 @@ protected:
     fs::path dir_;
 };
 
+constexpr std::uint64_t kSegmentBytes = 10 * 1024 * 1024;
+constexpr std::size_t kNoLimit = 100 * 1024 * 1024;
+
+void append_numbered(Partition& partition, int count) {
+    for (int i = 0; i < count; ++i) partition.append("message-" + std::to_string(i));
+}
+
 }  // namespace
 
 // --- Checksums ---------------------------------------------------------------
@@ -39,6 +49,10 @@ TEST(Crc32, MatchesKnownVector) {
     // The standard check value for CRC-32.
     EXPECT_EQ(crc32("123456789"), 0xCBF43926u);
     EXPECT_EQ(crc32(""), 0u);
+}
+
+TEST(Crc32, CanBeComputedInPieces) {
+    EXPECT_EQ(crc32("56789", crc32("1234")), crc32("123456789"));
 }
 
 // --- Byte encoding -----------------------------------------------------------
@@ -171,4 +185,160 @@ TEST_F(SegmentTest, RecoverRebuildsStateFromTheFile) {
     EXPECT_EQ(reopened.recover(), 0u);
     EXPECT_EQ(reopened.next_offset(), 250u);
     EXPECT_EQ(reopened.reader_at(249).next()->payload, "249");
+}
+
+// --- Partition: append and fetch ---------------------------------------------
+
+using PartitionTest = TempDirTest;
+
+TEST_F(PartitionTest, AppendAssignsSequentialOffsets) {
+    Partition partition(dir_, kSegmentBytes);
+    EXPECT_EQ(partition.append("a"), 0u);
+    EXPECT_EQ(partition.append("b"), 1u);
+    EXPECT_EQ(partition.append("c"), 2u);
+    EXPECT_EQ(partition.end_offset(), 3u);
+}
+
+TEST_F(PartitionTest, FetchReturnsRecordsFromTheRequestedOffset) {
+    Partition partition(dir_, kSegmentBytes);
+    append_numbered(partition, 10);
+
+    const FetchResult result = partition.fetch(4, 3, kNoLimit);
+    ASSERT_EQ(result.records.size(), 3u);
+    EXPECT_EQ(result.records[0].offset, 4u);
+    EXPECT_EQ(result.records[0].payload, "message-4");
+    EXPECT_GT(result.records[0].timestamp_ms, 0u);
+    EXPECT_EQ(result.records[2].payload, "message-6");
+    EXPECT_EQ(result.end_offset, 10u);
+}
+
+TEST_F(PartitionTest, FetchAtTheEndIsEmptyAndPastTheEndThrows) {
+    Partition partition(dir_, kSegmentBytes);
+    append_numbered(partition, 3);
+    EXPECT_TRUE(partition.fetch(3, 10, kNoLimit).records.empty());
+    EXPECT_THROW(partition.fetch(4, 10, kNoLimit), std::out_of_range);
+}
+
+TEST_F(PartitionTest, FetchRespectsMaxBytesButAlwaysMakesProgress) {
+    Partition partition(dir_, kSegmentBytes);
+    for (int i = 0; i < 5; ++i) partition.append(std::string(1000, 'x'));
+    EXPECT_EQ(partition.fetch(0, 100, 2500).records.size(), 2u);
+    EXPECT_EQ(partition.fetch(0, 100, 10).records.size(), 1u);
+}
+
+TEST_F(PartitionTest, RejectsOversizedPayload) {
+    Partition partition(dir_, kSegmentBytes);
+    EXPECT_THROW(partition.append(std::string(kMaxPayloadSize + 1, 'x')), std::length_error);
+    EXPECT_EQ(partition.end_offset(), 0u);
+}
+
+// --- Partition: segment rolling ----------------------------------------------
+
+TEST_F(PartitionTest, RollsSegmentsAndFetchesAcrossThem) {
+    Partition partition(dir_, 1024);
+    append_numbered(partition, 200);
+    EXPECT_GT(partition.segment_count(), 3u);
+    for (const auto& entry : fs::directory_iterator(dir_)) {
+        EXPECT_LE(fs::file_size(entry), 1024u);
+    }
+
+    const FetchResult result = partition.fetch(0, 1000, kNoLimit);
+    ASSERT_EQ(result.records.size(), 200u);
+    for (std::size_t i = 0; i < 200; ++i) {
+        EXPECT_EQ(result.records[i].offset, i);
+        EXPECT_EQ(result.records[i].payload, "message-" + std::to_string(i));
+    }
+}
+
+// --- Partition: startup and crash recovery -----------------------------------
+
+TEST_F(PartitionTest, RestartRebuildsIndexAcrossSegments) {
+    std::size_t segments = 0;
+    {
+        Partition partition(dir_, 8192);
+        append_numbered(partition, 1000);
+        segments = partition.segment_count();
+        ASSERT_GT(segments, 1u);
+    }
+    Partition reopened(dir_, 8192);
+    EXPECT_EQ(reopened.segment_count(), segments);
+    EXPECT_EQ(reopened.end_offset(), 1000u);
+    for (std::uint64_t offset : {0, 99, 100, 101, 555, 999}) {
+        EXPECT_EQ(reopened.fetch(offset, 1, kNoLimit).records.at(0).payload,
+                  "message-" + std::to_string(offset));
+    }
+    EXPECT_EQ(reopened.append("next"), 1000u);
+}
+
+TEST_F(PartitionTest, TornWriteIsRemovedAtEveryPossibleCutPoint) {
+    const fs::path log = dir_ / Segment::file_name(0);
+    const std::size_t last_record = kRecordHeaderSize + std::string("message-2").size();
+
+    // Cut the last record short by 1 byte, 2 bytes, ... all but 1 byte.
+    for (std::size_t cut = 1; cut < last_record; ++cut) {
+        fs::remove(log);
+        {
+            Partition partition(dir_, kSegmentBytes);
+            append_numbered(partition, 3);
+        }
+        const auto full_size = fs::file_size(log);
+        fs::resize_file(log, full_size - cut);
+
+        Partition recovered(dir_, kSegmentBytes);
+        EXPECT_EQ(recovered.end_offset(), 2u) << "cut " << cut;
+        EXPECT_EQ(fs::file_size(log), full_size - last_record);
+        EXPECT_EQ(recovered.append("replacement"), 2u);
+        EXPECT_EQ(recovered.fetch(0, 10, kNoLimit).records.at(2).payload, "replacement");
+    }
+}
+
+TEST_F(PartitionTest, BadChecksumAtTheTailIsRemoved) {
+    const fs::path log = dir_ / Segment::file_name(0);
+    {
+        Partition partition(dir_, kSegmentBytes);
+        append_numbered(partition, 3);
+    }
+    write_at(open_file(log, O_RDWR).get(), "X", fs::file_size(log) - 1);
+
+    Partition recovered(dir_, kSegmentBytes);
+    EXPECT_EQ(recovered.end_offset(), 2u);
+}
+
+TEST_F(PartitionTest, RefusesToOpenWhenAnOlderSegmentIsCorrupt) {
+    {
+        Partition partition(dir_, 1024);
+        append_numbered(partition, 200);
+    }
+    write_at(open_file(dir_ / Segment::file_name(0), O_RDWR).get(), "X", 30);
+    EXPECT_THROW(Partition(dir_, 1024), std::runtime_error);
+}
+
+// --- Partition: concurrency --------------------------------------------------
+
+TEST_F(PartitionTest, ConcurrentAppendsAndFetchesStayConsistent) {
+    constexpr int kWriters = 4;
+    constexpr int kPerWriter = 1000;
+    constexpr std::uint64_t kTotal = kWriters * kPerWriter;
+    Partition partition(dir_, 16 * 1024);  // small, so rolling happens as well
+
+    std::vector<std::thread> threads;
+    for (int w = 0; w < kWriters; ++w) {
+        threads.emplace_back([&] { append_numbered(partition, kPerWriter); });
+    }
+    for (int r = 0; r < 4; ++r) {
+        threads.emplace_back([&] {
+            std::uint64_t next = 0;
+            while (next < kTotal) {
+                for (const Record& record : partition.fetch(next, 100, kNoLimit).records) {
+                    ASSERT_EQ(record.offset, next++);
+                }
+            }
+        });
+    }
+    threads.emplace_back([&] {
+        while (partition.end_offset() < kTotal) partition.sync();
+    });
+    for (auto& thread : threads) thread.join();
+
+    EXPECT_EQ(partition.end_offset(), kTotal);
 }
