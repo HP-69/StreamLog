@@ -10,6 +10,7 @@
 #include "streamlog/bytes.hpp"
 #include "streamlog/crc32.hpp"
 #include "streamlog/file.hpp"
+#include "streamlog/offset_store.hpp"
 #include "streamlog/partition.hpp"
 #include "streamlog/record.hpp"
 #include "streamlog/segment.hpp"
@@ -341,4 +342,37 @@ TEST_F(PartitionTest, ConcurrentAppendsAndFetchesStayConsistent) {
     for (auto& thread : threads) thread.join();
 
     EXPECT_EQ(partition.end_offset(), kTotal);
+}
+
+// --- Consumer offsets --------------------------------------------------------
+
+using OffsetStoreTest = TempDirTest;
+
+TEST_F(OffsetStoreTest, TracksEachGroupTopicAndPartitionSeparately) {
+    OffsetStore store(dir_ / "offsets.dat");
+    store.commit({"billing", "orders", 0}, 10);
+    store.commit({"billing", "orders", 1}, 20);
+    store.commit({"audit", "orders", 0}, 30);
+    store.commit({"billing", "orders", 0}, 11);
+
+    EXPECT_EQ(store.committed({"billing", "orders", 0}), 11u);
+    EXPECT_EQ(store.committed({"billing", "orders", 1}), 20u);
+    EXPECT_EQ(store.committed({"audit", "orders", 0}), 30u);
+    EXPECT_EQ(store.committed({"audit", "orders", 1}), std::nullopt);
+}
+
+TEST_F(OffsetStoreTest, FlushedOffsetsSurviveRestart) {
+    {
+        OffsetStore store(dir_ / "offsets.dat");
+        store.commit({"billing", "orders", 0}, 42);
+        store.flush();
+        store.commit({"billing", "orders", 0}, 99);  // never flushed
+    }
+    OffsetStore reopened(dir_ / "offsets.dat");
+    EXPECT_EQ(reopened.committed({"billing", "orders", 0}), 42u);
+}
+
+TEST_F(OffsetStoreTest, CorruptFileIsRejected) {
+    write_file_atomically(dir_ / "offsets.dat", "definitely not offsets");
+    EXPECT_THROW(OffsetStore(dir_ / "offsets.dat"), std::runtime_error);
 }
