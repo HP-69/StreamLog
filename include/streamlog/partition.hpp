@@ -25,6 +25,8 @@ struct FetchResult {
 // position.
 class Partition {
 public:
+    // Opens the partition stored in `dir`, or creates an empty one. A record
+    // that was cut short by a crash is removed from the end of the log.
     Partition(std::filesystem::path dir, std::uint64_t max_segment_bytes);
 
     // Returns the offset given to the record.
@@ -40,6 +42,7 @@ public:
     std::size_t segment_count() const;
 
 private:
+    void load_segments();
     void roll_segment();
     void add_segment(std::uint64_t base_offset);
     const Segment& segment_for(std::uint64_t offset) const;

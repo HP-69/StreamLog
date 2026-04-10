@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iostream>
+#include <iterator>
 #include <mutex>
 #include <stdexcept>
 
@@ -19,7 +21,41 @@ std::uint64_t now_ms() {
 Partition::Partition(std::filesystem::path dir, std::uint64_t max_segment_bytes)
     : dir_(std::move(dir)), max_segment_bytes_(max_segment_bytes) {
     std::filesystem::create_directories(dir_);
-    add_segment(0);
+    load_segments();
+    if (segments_.empty()) add_segment(0);
+}
+
+void Partition::load_segments() {
+    std::vector<std::uint64_t> base_offsets;
+    for (const auto& entry : std::filesystem::directory_iterator(dir_)) {
+        if (entry.path().extension() == ".log") {
+            base_offsets.push_back(std::stoull(entry.path().stem().string()));
+        }
+    }
+    std::ranges::sort(base_offsets);
+
+    for (std::uint64_t base_offset : base_offsets) {
+        const std::uint64_t expected = segments_.empty() ? 0 : segments_.back()->next_offset();
+        if (base_offset != expected) {
+            throw std::runtime_error("missing records before offset " +
+                                     std::to_string(base_offset) + " in " + dir_.string());
+        }
+
+        auto segment = std::make_unique<Segment>(dir_, base_offset);
+        const std::uint64_t invalid_bytes = segment->recover();
+        if (invalid_bytes > 0) {
+            // Older segments were synced when they were closed, so damage there
+            // is not a torn write. Refuse to start instead of dropping data.
+            if (base_offset != base_offsets.back()) {
+                throw std::runtime_error("corrupt segment " + std::to_string(base_offset) +
+                                         " in " + dir_.string());
+            }
+            std::cerr << "recovery: removed " << invalid_bytes << " invalid bytes from the end of "
+                      << dir_.string() << "\n";
+            segment->truncate_tail();
+        }
+        segments_.push_back(std::move(segment));
+    }
 }
 
 void Partition::add_segment(std::uint64_t base_offset) {
