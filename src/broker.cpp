@@ -1,0 +1,128 @@
+#include "streamlog/broker.hpp"
+
+#include <algorithm>
+#include <cerrno>
+#include <fcntl.h>
+#include <mutex>
+#include <sys/file.h>
+
+namespace streamlog {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr std::uint32_t kMaxPartitions = 256;
+constexpr std::size_t kMaxFetchBytes = 1024 * 1024;
+constexpr const char* kOffsetsFile = "offsets.dat";
+
+// Topic names become directory names, so this also blocks paths like "../x".
+// Names starting with '.' are reserved for the broker's own files.
+void check_topic_name(const std::string& name) {
+    const bool valid_chars = std::ranges::all_of(name, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+               c == '.' || c == '_' || c == '-';
+    });
+    if (name.empty() || name.size() > 200 || name[0] == '.' || !valid_chars ||
+        name.starts_with(kOffsetsFile)) {
+        throw BrokerError(Status::BadRequest, "invalid topic name");
+    }
+}
+
+// Two brokers appending to the same files would corrupt them. The kernel
+// releases this lock when the process ends, even after a crash.
+UniqueFd lock_data_dir(const fs::path& dir) {
+    fs::create_directories(dir);
+    UniqueFd fd = open_file(dir / ".lock", O_RDWR | O_CREAT);
+    if (::flock(fd.get(), LOCK_EX | LOCK_NB) < 0) {
+        if (errno != EWOULDBLOCK) throw_errno("flock");
+        throw std::runtime_error(dir.string() + " is in use by another broker");
+    }
+    return fd;
+}
+
+}  // namespace
+
+Broker::Broker(BrokerConfig config)
+    : config_(std::move(config)), lock_file_(lock_data_dir(config_.data_dir)) {
+    load_topics();
+}
+
+void Broker::load_topics() {
+    for (const auto& entry : fs::directory_iterator(config_.data_dir)) {
+        const std::string name = entry.path().filename().string();
+        if (!entry.is_directory() || name.starts_with('.')) continue;
+
+        std::uint32_t partitions = 0;
+        while (fs::is_directory(entry.path() / std::to_string(partitions))) ++partitions;
+        if (partitions > 0) topics_[name] = open_topic(name, partitions);
+    }
+}
+
+Broker::Topic Broker::open_topic(const std::string& name, std::uint32_t partitions) const {
+    Topic topic;
+    for (std::uint32_t i = 0; i < partitions; ++i) {
+        topic.push_back(std::make_unique<Partition>(config_.data_dir / name / std::to_string(i),
+                                                    config_.max_segment_bytes));
+    }
+    return topic;
+}
+
+void Broker::create_topic(const std::string& name, std::uint32_t partitions) {
+    check_topic_name(name);
+    if (partitions == 0 || partitions > kMaxPartitions) {
+        throw BrokerError(Status::BadRequest, "partition count must be between 1 and " +
+                                                  std::to_string(kMaxPartitions));
+    }
+
+    std::unique_lock lock(topics_mutex_);
+    // Asking the file system also catches "Orders" vs "orders" on
+    // case-insensitive disks, where both would share one directory.
+    const fs::path dir = config_.data_dir / name;
+    if (topics_.contains(name) || fs::exists(dir)) {
+        throw BrokerError(Status::TopicExists, "topic already exists: " + name);
+    }
+
+    // Build the directories under a hidden name, then rename. A crash can never
+    // leave a topic behind with only some of its partitions.
+    const fs::path staging = config_.data_dir / ".new-topic";
+    fs::remove_all(staging);
+    for (std::uint32_t i = 0; i < partitions; ++i) {
+        fs::create_directories(staging / std::to_string(i));
+    }
+    sync_directory(staging);
+    fs::rename(staging, dir);
+    sync_directory(config_.data_dir);
+
+    topics_[name] = open_topic(name, partitions);
+}
+
+std::uint64_t Broker::produce(const std::string& topic, std::uint32_t partition,
+                              std::string payload) {
+    if (payload.size() > kMaxPayloadSize) {
+        throw BrokerError(Status::BadRequest, "payload is larger than 1 MiB");
+    }
+    return find_partition(topic, partition).append(std::move(payload));
+}
+
+FetchResult Broker::fetch(const std::string& topic, std::uint32_t partition, std::uint64_t offset,
+                          std::uint32_t max_records) const {
+    const Partition& log = find_partition(topic, partition);
+    try {
+        return log.fetch(offset, max_records, kMaxFetchBytes);
+    } catch (const std::out_of_range& error) {
+        throw BrokerError(Status::OffsetOutOfRange, error.what());
+    }
+}
+
+Partition& Broker::find_partition(const std::string& topic, std::uint32_t partition) const {
+    std::shared_lock lock(topics_mutex_);
+    const auto it = topics_.find(topic);
+    if (it == topics_.end()) throw BrokerError(Status::UnknownTopic, "unknown topic: " + topic);
+    if (partition >= it->second.size()) {
+        throw BrokerError(Status::UnknownTopic, "topic " + topic + " has no partition " +
+                                                    std::to_string(partition));
+    }
+    return *it->second[partition];
+}
+
+}  // namespace streamlog
