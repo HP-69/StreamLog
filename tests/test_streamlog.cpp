@@ -41,6 +41,10 @@ TEST(Crc32, MatchesKnownVector) {
     EXPECT_EQ(crc32(""), 0u);
 }
 
+TEST(Crc32, CanBeComputedInPieces) {
+    EXPECT_EQ(crc32("56789", crc32("1234")), crc32("123456789"));
+}
+
 // --- Byte encoding -----------------------------------------------------------
 
 TEST(Bytes, RoundTripsAllFieldTypes) {
