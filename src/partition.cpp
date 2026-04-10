@@ -1,0 +1,81 @@
+#include "streamlog/partition.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <mutex>
+#include <stdexcept>
+
+namespace streamlog {
+namespace {
+
+std::uint64_t now_ms() {
+    using namespace std::chrono;
+    return static_cast<std::uint64_t>(
+        duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count());
+}
+
+}  // namespace
+
+Partition::Partition(std::filesystem::path dir, std::uint64_t max_segment_bytes)
+    : dir_(std::move(dir)), max_segment_bytes_(max_segment_bytes) {
+    std::filesystem::create_directories(dir_);
+    add_segment(0);
+}
+
+void Partition::add_segment(std::uint64_t base_offset) {
+    segments_.push_back(std::make_unique<Segment>(dir_, base_offset));
+    sync_directory(dir_);
+}
+
+std::uint64_t Partition::append(std::string payload) {
+    if (payload.size() > kMaxPayloadSize) throw std::length_error("payload too large");
+
+    std::unique_lock lock(mutex_);
+    Segment& active = *segments_.back();
+    const Record record{active.next_offset(), now_ms(), std::move(payload)};
+    active.append(record);
+    return record.offset;
+}
+
+FetchResult Partition::fetch(std::uint64_t offset, std::size_t max_records,
+                             std::size_t max_bytes) const {
+    std::shared_lock lock(mutex_);
+    FetchResult result;
+    result.end_offset = segments_.back()->next_offset();
+    if (offset > result.end_offset) throw std::out_of_range("offset is past the end of the log");
+
+    std::size_t bytes = 0;
+    while (offset < result.end_offset && result.records.size() < max_records) {
+        const Segment& segment = segment_for(offset);
+        RecordReader reader = segment.reader_at(offset);
+
+        while (offset < segment.next_offset() && result.records.size() < max_records) {
+            auto record = reader.next();
+            if (!record) throw std::runtime_error("corrupt record in " + dir_.string());
+
+            bytes += record_size(*record);
+            if (bytes > max_bytes && !result.records.empty()) return result;
+            result.records.push_back(std::move(*record));
+            ++offset;
+        }
+    }
+    return result;
+}
+
+const Segment& Partition::segment_for(std::uint64_t offset) const {
+    auto after = std::ranges::upper_bound(segments_, offset, {},
+                                          [](const auto& s) { return s->base_offset(); });
+    return **std::prev(after);
+}
+
+std::uint64_t Partition::end_offset() const {
+    std::shared_lock lock(mutex_);
+    return segments_.back()->next_offset();
+}
+
+std::size_t Partition::segment_count() const {
+    std::shared_lock lock(mutex_);
+    return segments_.size();
+}
+
+}  // namespace streamlog
