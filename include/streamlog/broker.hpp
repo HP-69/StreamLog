@@ -4,12 +4,14 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <vector>
 
 #include "streamlog/error.hpp"
 #include "streamlog/file.hpp"
+#include "streamlog/offset_store.hpp"
 #include "streamlog/partition.hpp"
 
 namespace streamlog {
@@ -32,6 +34,9 @@ public:
     FetchResult fetch(const std::string& topic, std::uint32_t partition, std::uint64_t offset,
                       std::uint32_t max_records) const;
 
+    void commit_offset(const OffsetKey& key, std::uint64_t offset);
+    std::optional<std::uint64_t> committed_offset(const OffsetKey& key) const;
+
 private:
     using Topic = std::vector<std::unique_ptr<Partition>>;
 
@@ -41,6 +46,7 @@ private:
 
     const BrokerConfig config_;
     UniqueFd lock_file_;
+    OffsetStore offsets_;
 
     // Guards the map only. Topics are never removed, so a Partition reference
     // stays valid after the lock is released.
