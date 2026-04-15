@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
+#include <iostream>
 #include <mutex>
 #include <sys/file.h>
 
@@ -47,6 +48,43 @@ Broker::Broker(BrokerConfig config)
       lock_file_(lock_data_dir(config_.data_dir)),
       offsets_(config_.data_dir / kOffsetsFile) {
     load_topics();
+    flusher_ = std::thread([this] { flush_loop(); });
+}
+
+Broker::~Broker() {
+    {
+        std::lock_guard lock(stop_mutex_);
+        stopping_ = true;
+    }
+    stop_signal_.notify_one();
+    flusher_.join();
+}
+
+void Broker::flush_loop() {
+    std::unique_lock lock(stop_mutex_);
+    bool last_round = false;
+    while (!last_round) {
+        // Wakes up after the interval, or right away when stopping.
+        last_round = stop_signal_.wait_for(lock, config_.flush_interval, [&] { return stopping_; });
+        try {
+            flush_all();
+        } catch (const std::exception& error) {
+            std::cerr << "flush failed: " << error.what() << "\n";
+        }
+    }
+}
+
+void Broker::flush_all() {
+    // Collect first: holding topics_mutex_ during an fsync could stall clients.
+    std::vector<Partition*> partitions;
+    {
+        std::shared_lock lock(topics_mutex_);
+        for (const auto& [name, topic] : topics_) {
+            for (const auto& partition : topic) partitions.push_back(partition.get());
+        }
+    }
+    for (Partition* partition : partitions) partition->sync();
+    offsets_.flush();
 }
 
 void Broker::load_topics() {
