@@ -19,8 +19,10 @@ endif()
 find_package(Threads REQUIRED)
 
 add_library(streamlog STATIC
+  src/broker.cpp
   src/crc32.cpp
   src/file.cpp
+  src/offset_store.cpp
   src/partition.cpp
   src/record.cpp
   src/segment.cpp
