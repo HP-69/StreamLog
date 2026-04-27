@@ -249,3 +249,66 @@ TEST_F(PartitionTest, RollsSegmentsAndFetchesAcrossThem) {
         EXPECT_EQ(result.records[i].payload, "message-" + std::to_string(i));
     }
 }
+
+// --- Partition: startup and crash recovery -----------------------------------
+
+TEST_F(PartitionTest, RestartRebuildsIndexAcrossSegments) {
+    std::size_t segments = 0;
+    {
+        Partition partition(dir_, 8192);
+        append_numbered(partition, 1000);
+        segments = partition.segment_count();
+        ASSERT_GT(segments, 1u);
+    }
+    Partition reopened(dir_, 8192);
+    EXPECT_EQ(reopened.segment_count(), segments);
+    EXPECT_EQ(reopened.end_offset(), 1000u);
+    for (std::uint64_t offset : {0, 99, 100, 101, 555, 999}) {
+        EXPECT_EQ(reopened.fetch(offset, 1, kNoLimit).records.at(0).payload,
+                  "message-" + std::to_string(offset));
+    }
+    EXPECT_EQ(reopened.append("next"), 1000u);
+}
+
+TEST_F(PartitionTest, TornWriteIsRemovedAtEveryPossibleCutPoint) {
+    const fs::path log = dir_ / Segment::file_name(0);
+    const std::size_t last_record = kRecordHeaderSize + std::string("message-2").size();
+
+    // Cut the last record short by 1 byte, 2 bytes, ... all but 1 byte.
+    for (std::size_t cut = 1; cut < last_record; ++cut) {
+        fs::remove(log);
+        {
+            Partition partition(dir_, kSegmentBytes);
+            append_numbered(partition, 3);
+        }
+        const auto full_size = fs::file_size(log);
+        fs::resize_file(log, full_size - cut);
+
+        Partition recovered(dir_, kSegmentBytes);
+        EXPECT_EQ(recovered.end_offset(), 2u) << "cut " << cut;
+        EXPECT_EQ(fs::file_size(log), full_size - last_record);
+        EXPECT_EQ(recovered.append("replacement"), 2u);
+        EXPECT_EQ(recovered.fetch(0, 10, kNoLimit).records.at(2).payload, "replacement");
+    }
+}
+
+TEST_F(PartitionTest, BadChecksumAtTheTailIsRemoved) {
+    const fs::path log = dir_ / Segment::file_name(0);
+    {
+        Partition partition(dir_, kSegmentBytes);
+        append_numbered(partition, 3);
+    }
+    write_at(open_file(log, O_RDWR).get(), "X", fs::file_size(log) - 1);
+
+    Partition recovered(dir_, kSegmentBytes);
+    EXPECT_EQ(recovered.end_offset(), 2u);
+}
+
+TEST_F(PartitionTest, RefusesToOpenWhenAnOlderSegmentIsCorrupt) {
+    {
+        Partition partition(dir_, 1024);
+        append_numbered(partition, 200);
+    }
+    write_at(open_file(dir_ / Segment::file_name(0), O_RDWR).get(), "X", 30);
+    EXPECT_THROW(Partition(dir_, 1024), std::runtime_error);
+}
