@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -38,6 +39,9 @@ public:
     FetchResult fetch(std::uint64_t offset, std::size_t max_records,
                       std::size_t max_bytes) const;
 
+    // Forces appended records from the OS page cache to disk.
+    void sync();
+
     std::uint64_t end_offset() const;
     std::size_t segment_count() const;
 
@@ -50,6 +54,7 @@ private:
     const std::filesystem::path dir_;
     const std::uint64_t max_segment_bytes_;
 
+    std::atomic<bool> dirty_ = false;  // appended to since the last sync
     mutable std::shared_mutex mutex_;
     std::vector<std::unique_ptr<Segment>> segments_;  // sorted by base offset
 };

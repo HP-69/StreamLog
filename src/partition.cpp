@@ -74,6 +74,7 @@ std::uint64_t Partition::append(std::string payload) {
         roll_segment();
     }
     segments_.back()->append(record);
+    dirty_ = true;
     return record.offset;
 }
 
@@ -107,6 +108,19 @@ FetchResult Partition::fetch(std::uint64_t offset, std::size_t max_records,
         }
     }
     return result;
+}
+
+void Partition::sync() {
+    // A shared lock is enough: it keeps the active segment from changing while
+    // still letting consumers read during the slow fsync.
+    std::shared_lock lock(mutex_);
+    if (!dirty_.exchange(false)) return;
+    try {
+        segments_.back()->sync();
+    } catch (...) {
+        dirty_ = true;
+        throw;
+    }
 }
 
 const Segment& Partition::segment_for(std::uint64_t offset) const {
