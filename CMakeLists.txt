@@ -27,6 +27,7 @@ add_library(streamlog STATIC
   src/protocol.cpp
   src/record.cpp
   src/segment.cpp
+  src/server.cpp
 )
 target_include_directories(streamlog PUBLIC include)
 target_compile_options(streamlog PRIVATE -Wall -Wextra)
