@@ -34,6 +34,10 @@ target_include_directories(streamlog PUBLIC include)
 target_compile_options(streamlog PRIVATE -Wall -Wextra)
 target_link_libraries(streamlog PUBLIC Threads::Threads)
 
+add_executable(streamlog-server src/main.cpp)
+target_compile_options(streamlog-server PRIVATE -Wall -Wextra)
+target_link_libraries(streamlog-server PRIVATE streamlog)
+
 # --- Tests -------------------------------------------------------------------
 include(CTest)
 if(BUILD_TESTING)
