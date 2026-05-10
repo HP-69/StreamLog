@@ -5,6 +5,7 @@
 #include <string>
 #include <sys/resource.h>
 
+#include "streamlog/args.hpp"
 #include "streamlog/broker.hpp"
 #include "streamlog/server.hpp"
 
@@ -34,18 +35,19 @@ int main(int argc, char** argv) {
     try {
         for (int i = 1; i < argc; i += 2) {
             const std::string flag = argv[i];
-            if (i + 1 == argc) throw std::invalid_argument(flag);
+            if (i + 1 == argc) throw std::invalid_argument(flag + " needs a value");
             const std::string value = argv[i + 1];
             if (flag == "--host") host = value;
-            else if (flag == "--port") port = static_cast<std::uint16_t>(std::stoul(value));
+            else if (flag == "--port") port = parse_number<std::uint16_t>(value);
             else if (flag == "--data-dir") config.data_dir = value;
-            else if (flag == "--max-segment-bytes") config.max_segment_bytes = std::stoull(value);
+            else if (flag == "--max-segment-bytes")
+                config.max_segment_bytes = parse_number<std::uint64_t>(value);
             else if (flag == "--flush-interval-ms")
-                config.flush_interval = std::chrono::milliseconds(std::stoul(value));
-            else throw std::invalid_argument(flag);
+                config.flush_interval = std::chrono::milliseconds(parse_number<std::uint32_t>(value));
+            else throw std::invalid_argument("unknown option " + flag);
         }
-    } catch (const std::exception&) {
-        std::cerr << kUsage;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << "\n" << kUsage;
         return 2;
     }
 
