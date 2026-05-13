@@ -1,0 +1,51 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <shared_mutex>
+#include <string>
+#include <vector>
+
+#include "streamlog/error.hpp"
+#include "streamlog/file.hpp"
+#include "streamlog/partition.hpp"
+
+namespace streamlog {
+
+struct BrokerConfig {
+    std::filesystem::path data_dir = "./data";
+    std::uint64_t max_segment_bytes = 10 * 1024 * 1024;
+};
+
+// Owns all topics. This is the whole broker without the networking, so it can
+// be tested directly. All methods are thread-safe and throw BrokerError for
+// mistakes made by the caller.
+class Broker {
+public:
+    // Loads every topic found in the data directory.
+    explicit Broker(BrokerConfig config);
+
+    void create_topic(const std::string& topic, std::uint32_t partitions);
+    std::uint64_t produce(const std::string& topic, std::uint32_t partition, std::string payload);
+    FetchResult fetch(const std::string& topic, std::uint32_t partition, std::uint64_t offset,
+                      std::uint32_t max_records) const;
+
+private:
+    using Topic = std::vector<std::unique_ptr<Partition>>;
+
+    void load_topics();
+    Topic open_topic(const std::string& name, std::uint32_t partitions) const;
+    Partition& find_partition(const std::string& topic, std::uint32_t partition) const;
+
+    const BrokerConfig config_;
+    UniqueFd lock_file_;
+
+    // Guards the map only. Topics are never removed, so a Partition reference
+    // stays valid after the lock is released.
+    mutable std::shared_mutex topics_mutex_;
+    std::map<std::string, Topic> topics_;
+};
+
+}  // namespace streamlog
