@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -19,7 +20,8 @@ constexpr const char* kUsage =
     "  create  <topic> <partitions>\n"
     "  produce <topic> <partition> [message...]   without a message: one per stdin line\n"
     "  consume <topic> <partition> [options]\n"
-    "      --from <offset>   start here (default 0)\n"
+    "      --from <offset>   start here (default: committed offset, or 0)\n"
+    "      --group <name>    resume from this group's offset and commit progress\n"
     "      --max <count>     stop after this many messages\n"
     "      --follow          keep waiting for new messages\n";
 
@@ -50,7 +52,8 @@ void consume(Client& client, const std::vector<std::string>& args) {
     if (args.size() < 2) throw UsageError("consume needs <topic> <partition>");
     const std::string& topic = args[0];
     const auto partition = parse_number<std::uint32_t>(args[1]);
-    std::uint64_t offset = 0;
+    std::string group;
+    std::optional<std::uint64_t> from;
     std::uint64_t remaining = UINT64_MAX;
     bool follow = false;
 
@@ -61,10 +64,15 @@ void consume(Client& client, const std::vector<std::string>& args) {
             continue;
         }
         if (++i == args.size()) throw UsageError(flag + " needs a value");
-        if (flag == "--from") offset = parse_number<std::uint64_t>(args[i]);
+        if (flag == "--from") from = parse_number<std::uint64_t>(args[i]);
+        else if (flag == "--group") group = args[i];
         else if (flag == "--max") remaining = parse_number<std::uint64_t>(args[i]);
         else throw UsageError("unknown option " + flag);
     }
+
+    const OffsetKey key{group, topic, partition};
+    if (!from && !group.empty()) from = client.committed_offset(key);
+    std::uint64_t offset = from.value_or(0);
 
     while (remaining > 0) {
         const auto batch = static_cast<std::uint32_t>(std::min<std::uint64_t>(remaining, 500));
@@ -75,6 +83,9 @@ void consume(Client& client, const std::vector<std::string>& args) {
         std::cout.flush();
         offset += result.records.size();
         remaining -= result.records.size();
+        // Commit after processing: a crash in between repeats messages but
+        // never skips them (at-least-once delivery).
+        if (!group.empty() && !result.records.empty()) client.commit_offset(key, offset);
 
         if (offset == result.end_offset) {
             if (!follow) break;
