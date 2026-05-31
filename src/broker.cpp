@@ -43,7 +43,9 @@ UniqueFd lock_data_dir(const fs::path& dir) {
 }  // namespace
 
 Broker::Broker(BrokerConfig config)
-    : config_(std::move(config)), lock_file_(lock_data_dir(config_.data_dir)) {
+    : config_(std::move(config)),
+      lock_file_(lock_data_dir(config_.data_dir)),
+      offsets_(config_.data_dir / kOffsetsFile) {
     load_topics();
 }
 
@@ -112,6 +114,19 @@ FetchResult Broker::fetch(const std::string& topic, std::uint32_t partition, std
     } catch (const std::out_of_range& error) {
         throw BrokerError(Status::OffsetOutOfRange, error.what());
     }
+}
+
+void Broker::commit_offset(const OffsetKey& key, std::uint64_t offset) {
+    if (key.group.empty()) throw BrokerError(Status::BadRequest, "group must not be empty");
+    if (offset > find_partition(key.topic, key.partition).end_offset()) {
+        throw BrokerError(Status::OffsetOutOfRange, "cannot commit past the end of the log");
+    }
+    offsets_.commit(key, offset);
+}
+
+std::optional<std::uint64_t> Broker::committed_offset(const OffsetKey& key) const {
+    find_partition(key.topic, key.partition);  // reports unknown topics
+    return offsets_.committed(key);
 }
 
 Partition& Broker::find_partition(const std::string& topic, std::uint32_t partition) const {
