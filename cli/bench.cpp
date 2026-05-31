@@ -30,6 +30,16 @@ std::vector<double> produce(Client& client, const std::string& topic, std::uint3
     return latencies;
 }
 
+// Reads the topic from the start and returns the number of messages received.
+std::uint64_t consume(Client& client, const std::string& topic) {
+    std::uint64_t offset = 0;
+    while (true) {
+        const FetchResult result = client.fetch(topic, 0, offset, 1000);
+        offset += result.records.size();
+        if (offset == result.end_offset) return offset;
+    }
+}
+
 void print_throughput(const char* name, std::uint64_t messages, std::size_t size, double seconds) {
     const double rate = static_cast<double>(messages) / seconds;
     std::cout << std::format("{}: {} messages in {:.2f} s = {:.0f} msgs/sec ({:.1f} MB/s)\n", name,
@@ -83,6 +93,10 @@ int main(int argc, char** argv) {
         std::cout << std::format("latency: avg {:.1f} us, p50 {:.1f} us, p99 {:.1f} us, max {:.1f} us\n",
                                  total / messages, percentile(0.50), percentile(0.99),
                                  latencies.back());
+
+        const auto consume_start = Clock::now();
+        const std::uint64_t consumed = consume(client, topic);
+        print_throughput("consume", consumed, size, seconds_since(consume_start));
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << "\n";
         return 1;
