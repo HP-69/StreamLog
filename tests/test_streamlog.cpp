@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <fcntl.h>
 #include <filesystem>
 #include <string>
@@ -7,9 +8,11 @@
 #include <unistd.h>
 #include <vector>
 
+#include "streamlog/broker.hpp"
 #include "streamlog/bytes.hpp"
 #include "streamlog/crc32.hpp"
 #include "streamlog/file.hpp"
+#include "streamlog/offset_store.hpp"
 #include "streamlog/partition.hpp"
 #include "streamlog/record.hpp"
 #include "streamlog/segment.hpp"
@@ -36,6 +39,17 @@ protected:
 
 constexpr std::uint64_t kSegmentBytes = 10 * 1024 * 1024;
 constexpr std::size_t kNoLimit = 100 * 1024 * 1024;
+
+// Runs `action` and returns the status of the BrokerError it throws.
+template <typename Action>
+Status status_of(Action action) {
+    try {
+        action();
+    } catch (const BrokerError& error) {
+        return error.status();
+    }
+    return Status::Ok;
+}
 
 void append_numbered(Partition& partition, int count) {
     for (int i = 0; i < count; ++i) partition.append("message-" + std::to_string(i));
@@ -341,4 +355,99 @@ TEST_F(PartitionTest, ConcurrentAppendsAndFetchesStayConsistent) {
     for (auto& thread : threads) thread.join();
 
     EXPECT_EQ(partition.end_offset(), kTotal);
+}
+
+// --- Consumer offsets --------------------------------------------------------
+
+using OffsetStoreTest = TempDirTest;
+
+TEST_F(OffsetStoreTest, TracksEachGroupTopicAndPartitionSeparately) {
+    OffsetStore store(dir_ / "offsets.dat");
+    store.commit({"billing", "orders", 0}, 10);
+    store.commit({"billing", "orders", 1}, 20);
+    store.commit({"audit", "orders", 0}, 30);
+    store.commit({"billing", "orders", 0}, 11);
+
+    EXPECT_EQ(store.committed({"billing", "orders", 0}), 11u);
+    EXPECT_EQ(store.committed({"billing", "orders", 1}), 20u);
+    EXPECT_EQ(store.committed({"audit", "orders", 0}), 30u);
+    EXPECT_EQ(store.committed({"audit", "orders", 1}), std::nullopt);
+}
+
+TEST_F(OffsetStoreTest, FlushedOffsetsSurviveRestart) {
+    {
+        OffsetStore store(dir_ / "offsets.dat");
+        store.commit({"billing", "orders", 0}, 42);
+        store.flush();
+        store.commit({"billing", "orders", 0}, 99);  // never flushed
+    }
+    OffsetStore reopened(dir_ / "offsets.dat");
+    EXPECT_EQ(reopened.committed({"billing", "orders", 0}), 42u);
+}
+
+TEST_F(OffsetStoreTest, CorruptFileIsRejected) {
+    write_file_atomically(dir_ / "offsets.dat", "definitely not offsets");
+    EXPECT_THROW(OffsetStore(dir_ / "offsets.dat"), std::runtime_error);
+}
+
+// --- Broker ------------------------------------------------------------------
+
+using BrokerTest = TempDirTest;
+
+TEST_F(BrokerTest, StoresPartitionsInSeparateDirectories) {
+    Broker broker({.data_dir = dir_});
+    broker.create_topic("orders", 3);
+    EXPECT_TRUE(fs::is_directory(dir_ / "orders" / "0"));
+    EXPECT_TRUE(fs::is_directory(dir_ / "orders" / "2"));
+
+    EXPECT_EQ(broker.produce("orders", 0, "a"), 0u);
+    EXPECT_EQ(broker.produce("orders", 1, "b"), 0u);  // offsets are per partition
+    EXPECT_EQ(broker.fetch("orders", 1, 0, 10).records.at(0).payload, "b");
+}
+
+TEST_F(BrokerTest, ReportsCallerMistakes) {
+    Broker broker({.data_dir = dir_});
+    broker.create_topic("orders", 1);
+
+    EXPECT_EQ(status_of([&] { broker.create_topic("orders", 1); }), Status::TopicExists);
+    EXPECT_EQ(status_of([&] { broker.create_topic("empty", 0); }), Status::BadRequest);
+    for (const char* name : {"", "../escape", "a/b", ".hidden", "offsets.dat"}) {
+        EXPECT_EQ(status_of([&] { broker.create_topic(name, 1); }), Status::BadRequest) << name;
+    }
+    EXPECT_EQ(status_of([&] { broker.produce("missing", 0, "x"); }), Status::UnknownTopic);
+    EXPECT_EQ(status_of([&] { broker.produce("orders", 1, "x"); }), Status::UnknownTopic);
+    EXPECT_EQ(status_of([&] { broker.fetch("orders", 0, 1, 1); }), Status::OffsetOutOfRange);
+    EXPECT_EQ(status_of([&] { broker.commit_offset({"g", "orders", 0}, 1); }),
+              Status::OffsetOutOfRange);
+}
+
+TEST_F(BrokerTest, TopicsAndOffsetsSurviveRestart) {
+    {
+        Broker broker({.data_dir = dir_});
+        broker.create_topic("orders", 2);
+        broker.produce("orders", 1, "first");
+        broker.produce("orders", 1, "second");
+        broker.commit_offset({"billing", "orders", 1}, 1);
+    }
+    Broker broker({.data_dir = dir_});
+    const std::uint64_t next = broker.committed_offset({"billing", "orders", 1}).value();
+    EXPECT_EQ(broker.fetch("orders", 1, next, 10).records.at(0).payload, "second");
+    EXPECT_EQ(broker.produce("orders", 1, "third"), 2u);
+}
+
+TEST_F(BrokerTest, OffsetsAreFlushedPeriodically) {
+    Broker broker({.data_dir = dir_, .flush_interval = std::chrono::milliseconds(10)});
+    broker.create_topic("orders", 1);
+    broker.commit_offset({"billing", "orders", 0}, 0);
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!fs::exists(dir_ / "offsets.dat") && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    EXPECT_TRUE(fs::exists(dir_ / "offsets.dat"));
+}
+
+TEST_F(BrokerTest, DataDirectoryCannotBeSharedByTwoBrokers) {
+    Broker broker({.data_dir = dir_});
+    EXPECT_THROW(Broker({.data_dir = dir_}), std::runtime_error);
 }
