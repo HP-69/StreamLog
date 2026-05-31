@@ -24,6 +24,7 @@ add_library(streamlog STATIC
   src/file.cpp
   src/offset_store.cpp
   src/partition.cpp
+  src/protocol.cpp
   src/record.cpp
   src/segment.cpp
 )
