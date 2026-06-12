@@ -92,3 +92,45 @@ streamlog-bench [--host 127.0.0.1] [--port 9092] [--messages 100000] [--size 100
 ```
 
 </details>
+
+## Architecture
+
+```mermaid
+flowchart TB
+    P([Producer]) & C([Consumer]) -->|TCP frames| S
+
+    subgraph broker [StreamLog process]
+        S["<b>Server</b><br/>accept thread + one thread per client"]
+        B["<b>Broker</b><br/>topic name → partitions"]
+        PA["<b>Partition</b><br/>std::shared_mutex"]
+        SE["<b>Segment</b><br/>sparse index + file descriptor"]
+        O["<b>OffsetStore</b><br/>group, topic, partition → offset"]
+        F["<b>Flusher thread</b><br/>every second"]
+
+        S --> B --> PA --> SE
+        B --> O
+        F -.->|fsync| PA
+        F -.->|snapshot| O
+    end
+
+    SE --> L[("data/orders/0/*.log")]
+    O --> D[("data/offsets.dat")]
+```
+
+Each layer only knows the one below it. `Broker` has no networking code, so most tests use it directly
+without opening a socket.
+
+```text
+include/streamlog/      src/ has the matching .cpp files
+├── bytes.hpp           big-endian encoding and bounds-checked decoding
+├── crc32.hpp           checksum
+├── file.hpp            RAII file descriptor, pread/pwrite/fsync helpers
+├── record.hpp          record format and buffered reader
+├── segment.hpp         one log file and its index
+├── partition.hpp       rolling, locking, startup recovery
+├── offset_store.hpp    consumer group offsets
+├── broker.hpp          topics and background flushing
+├── protocol.hpp        TCP framing
+├── server.hpp          connections and request handling
+└── client.hpp          client library used by the CLI and the benchmark
+```
