@@ -189,3 +189,35 @@ calls `fsync` every second.
 | Power loss or kernel panic | Can lose up to roughly the last flush interval (1 s by default) |
 
 > On macOS, `fsync` hands data to the drive but does not force the drive to empty its own cache.
+
+## Protocol
+
+Requests and responses use the same frame. `length` counts everything after itself.
+
+```text
+┌───────────┬───────────────────────┬──────────────┐
+│ length 4B │ opcode or status  1B  │ payload  N B │
+└───────────┴───────────────────────┴──────────────┘
+```
+
+`str` is `[2B length][bytes]` and `blob` is `[4B length][bytes]`.
+
+| Opcode | Request | Response |
+|---|---|---|
+| `1` CREATE_TOPIC | `str topic, u32 partitions` | empty |
+| `2` PRODUCE | `str topic, u32 partition, blob message` | `u64 offset` |
+| `3` FETCH | `str topic, u32 partition, u64 offset, u32 max_records` | `u64 end_offset, u32 count, count × (u64 offset, u64 timestamp_ms, blob message)` |
+| `4` COMMIT_OFFSET | `str group, str topic, u32 partition, u64 offset` | empty |
+| `5` FETCH_OFFSET | `str group, str topic, u32 partition` | `u8 found, u64 offset` |
+
+| Status | Meaning |
+|---|---|
+| `0` | OK |
+| `1` | Bad request |
+| `2` | Unknown topic or partition |
+| `3` | Topic already exists |
+| `4` | Offset out of range |
+| `5` | Internal error |
+
+For any status other than `0`, the payload is an error message and the connection stays open. A message
+can be up to 1 MiB, and one fetch returns about 1 MiB at most.
