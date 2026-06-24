@@ -221,3 +221,26 @@ Requests and responses use the same frame. `length` counts everything after itse
 
 For any status other than `0`, the payload is an error message and the connection stays open. A message
 can be up to 1 MiB, and one fetch returns about 1 MiB at most.
+
+## Design notes
+
+**Reader/writer lock per partition.** Appends take the `std::shared_mutex` exclusively, because assigning
+an offset and writing the record must happen as one step. Fetches share it. They can run in parallel
+because `pread` takes the position as an argument, while `read` would move a file position shared by all
+threads.
+
+**`fsync` under the shared lock.** Consumers keep reading during a slow `fsync`. Producers to that
+partition wait for it.
+
+**Atomic replace for offsets.** `offsets.dat` is written to a temporary file, synced and then renamed.
+After a crash the file is either the old version or the new one, never half of each.
+
+**Clean shutdown.** The signals are blocked in every thread, and `main` waits for them with `sigwait`. The
+server then wakes its accept thread through a pipe, calls `shutdown()` on each socket to unblock `recv`,
+and joins every thread before the final flush.
+
+**At-least-once delivery.** The CLI commits after it has printed a batch. If it crashes in between, those
+messages are read again but none are skipped.
+
+**One broker per data directory.** An `flock` prevents two processes from appending to the same files. The
+kernel releases it even if the broker crashes.
