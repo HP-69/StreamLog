@@ -8,6 +8,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <system_error>
 #include <unistd.h>
 
 #include "streamlog/bytes.hpp"
@@ -95,7 +96,12 @@ void Server::accept_loop() {
 
         Connection& connection = connections_.emplace_back();
         connection.socket = std::move(socket);
-        connection.thread = std::thread([this, &connection] { serve(connection); });
+        try {
+            connection.thread = std::thread([this, &connection] { serve(connection); });
+        } catch (const std::system_error&) {
+            // The OS refused another thread: drop this client, keep the rest.
+            connections_.pop_back();
+        }
     }
 }
 
