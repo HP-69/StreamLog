@@ -3,6 +3,7 @@
 #include <chrono>
 #include <fcntl.h>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -10,12 +11,14 @@
 
 #include "streamlog/broker.hpp"
 #include "streamlog/bytes.hpp"
+#include "streamlog/client.hpp"
 #include "streamlog/crc32.hpp"
 #include "streamlog/file.hpp"
 #include "streamlog/offset_store.hpp"
 #include "streamlog/partition.hpp"
 #include "streamlog/record.hpp"
 #include "streamlog/segment.hpp"
+#include "streamlog/server.hpp"
 
 using namespace streamlog;
 namespace fs = std::filesystem;
@@ -450,4 +453,79 @@ TEST_F(BrokerTest, OffsetsAreFlushedPeriodically) {
 TEST_F(BrokerTest, DataDirectoryCannotBeSharedByTwoBrokers) {
     Broker broker({.data_dir = dir_});
     EXPECT_THROW(Broker({.data_dir = dir_}), std::runtime_error);
+}
+
+// --- Server and client over real sockets -------------------------------------
+
+class ServerTest : public TempDirTest {
+protected:
+    void SetUp() override {
+        TempDirTest::SetUp();
+        broker_.emplace(BrokerConfig{.data_dir = dir_});
+        server_.emplace(*broker_, "127.0.0.1", 0);
+    }
+    void TearDown() override {
+        server_.reset();
+        broker_.reset();
+        TempDirTest::TearDown();
+    }
+    Client connect() { return Client("127.0.0.1", server_->port()); }
+
+    std::optional<Broker> broker_;
+    std::optional<Server> server_;
+};
+
+TEST_F(ServerTest, AllOperationsWorkOverTcp) {
+    Client client = connect();
+    client.create_topic("orders", 2);
+    EXPECT_EQ(client.produce("orders", 1, "first"), 0u);
+    EXPECT_EQ(client.produce("orders", 1, std::string("bin\0ary", 7)), 1u);
+
+    const FetchResult result = client.fetch("orders", 1, 0, 10);
+    ASSERT_EQ(result.records.size(), 2u);
+    EXPECT_EQ(result.records[1].payload, std::string("bin\0ary", 7));
+    EXPECT_EQ(result.end_offset, 2u);
+
+    const OffsetKey key{"billing", "orders", 1};
+    EXPECT_EQ(client.committed_offset(key), std::nullopt);
+    client.commit_offset(key, 2);
+    EXPECT_EQ(client.committed_offset(key), 2u);
+}
+
+TEST_F(ServerTest, ErrorsKeepTheConnectionUsable) {
+    Client client = connect();
+    EXPECT_EQ(status_of([&] { client.produce("missing", 0, "x"); }), Status::UnknownTopic);
+    client.create_topic("orders", 1);
+    EXPECT_EQ(status_of([&] { client.create_topic("orders", 1); }), Status::TopicExists);
+    EXPECT_EQ(status_of([&] { client.fetch("orders", 0, 5, 1); }), Status::OffsetOutOfRange);
+    EXPECT_EQ(client.produce("orders", 0, "still works"), 0u);
+}
+
+TEST_F(ServerTest, LargestPayloadRoundTrips) {
+    Client client = connect();
+    client.create_topic("orders", 1);
+    const std::string payload(kMaxPayloadSize, 'x');
+    client.produce("orders", 0, payload);
+    EXPECT_EQ(client.fetch("orders", 0, 0, 10).records.at(0).payload, payload);
+}
+
+TEST_F(ServerTest, ServesManyClientsAtOnce) {
+    connect().create_topic("orders", 2);
+    std::vector<std::thread> threads;
+    for (std::uint32_t i = 0; i < 8; ++i) {
+        threads.emplace_back([&, i] {
+            Client client = connect();
+            for (int n = 0; n < 200; ++n) client.produce("orders", i % 2, "x");
+        });
+    }
+    for (auto& thread : threads) thread.join();
+    EXPECT_EQ(broker_->fetch("orders", 0, 0, 1).end_offset, 800u);
+    EXPECT_EQ(broker_->fetch("orders", 1, 0, 1).end_offset, 800u);
+}
+
+TEST_F(ServerTest, ShutdownDisconnectsIdleClients) {
+    Client client = connect();
+    client.create_topic("orders", 1);
+    server_.reset();  // would hang here if a client thread stayed blocked
+    EXPECT_THROW(client.produce("orders", 0, "x"), std::exception);
 }

@@ -20,16 +20,23 @@ find_package(Threads REQUIRED)
 
 add_library(streamlog STATIC
   src/broker.cpp
+  src/client.cpp
   src/crc32.cpp
   src/file.cpp
   src/offset_store.cpp
   src/partition.cpp
+  src/protocol.cpp
   src/record.cpp
   src/segment.cpp
+  src/server.cpp
 )
 target_include_directories(streamlog PUBLIC include)
 target_compile_options(streamlog PRIVATE -Wall -Wextra)
 target_link_libraries(streamlog PUBLIC Threads::Threads)
+
+add_executable(streamlog-server src/main.cpp)
+target_compile_options(streamlog-server PRIVATE -Wall -Wextra)
+target_link_libraries(streamlog-server PRIVATE streamlog)
 
 # --- Tests -------------------------------------------------------------------
 include(CTest)
