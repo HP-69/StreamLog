@@ -272,3 +272,24 @@ How to read these numbers:
 - Latency is measured up to the acknowledgement, which does not wait for `fsync`.
 - Consuming is much faster because one fetch returns up to 1,000 messages, here straight from the page
   cache.
+
+## Tests
+
+The 38 tests cover append and fetch, segment rolling, index rebuild, offset persistence, and the server over
+real sockets. The recovery test cuts the last record at every possible byte. To run them with a sanitizer:
+
+```bash
+cmake -B build-tsan -DSTREAMLOG_SANITIZE=thread        # or: address, undefined
+cmake --build build-tsan -j
+ctest --test-dir build-tsan
+```
+
+## Limitations
+
+These are left out on purpose to keep the project small:
+
+- no replication, so a lost disk means lost data
+- no retention or compaction; logs grow until you delete them
+- the producer picks the partition, and consumer groups do not divide partitions among members
+- no authentication or encryption, so the server listens on `127.0.0.1` by default
+- one thread per client suits hundreds of connections, not tens of thousands
