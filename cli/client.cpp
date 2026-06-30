@@ -1,5 +1,8 @@
+#include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "streamlog/args.hpp"
@@ -14,7 +17,11 @@ constexpr const char* kUsage =
     "\n"
     "commands:\n"
     "  create  <topic> <partitions>\n"
-    "  produce <topic> <partition> [message...]   without a message: one per stdin line\n";
+    "  produce <topic> <partition> [message...]   without a message: one per stdin line\n"
+    "  consume <topic> <partition> [options]\n"
+    "      --from <offset>   start here (default 0)\n"
+    "      --max <count>     stop after this many messages\n"
+    "      --follow          keep waiting for new messages\n";
 
 struct UsageError : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -39,6 +46,43 @@ void produce(Client& client, const std::vector<std::string>& args) {
     }
 }
 
+void consume(Client& client, const std::vector<std::string>& args) {
+    if (args.size() < 2) throw UsageError("consume needs <topic> <partition>");
+    const std::string& topic = args[0];
+    const auto partition = parse_number<std::uint32_t>(args[1]);
+    std::uint64_t offset = 0;
+    std::uint64_t remaining = UINT64_MAX;
+    bool follow = false;
+
+    for (std::size_t i = 2; i < args.size(); ++i) {
+        const std::string& flag = args[i];
+        if (flag == "--follow") {
+            follow = true;
+            continue;
+        }
+        if (++i == args.size()) throw UsageError(flag + " needs a value");
+        if (flag == "--from") offset = parse_number<std::uint64_t>(args[i]);
+        else if (flag == "--max") remaining = parse_number<std::uint64_t>(args[i]);
+        else throw UsageError("unknown option " + flag);
+    }
+
+    while (remaining > 0) {
+        const auto batch = static_cast<std::uint32_t>(std::min<std::uint64_t>(remaining, 500));
+        const FetchResult result = client.fetch(topic, partition, offset, batch);
+        for (const Record& record : result.records) {
+            std::cout << record.offset << "\t" << record.payload << "\n";
+        }
+        std::cout.flush();
+        offset += result.records.size();
+        remaining -= result.records.size();
+
+        if (offset == result.end_offset) {
+            if (!follow) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -60,6 +104,7 @@ int main(int argc, char** argv) {
         void (*run)(Client&, const std::vector<std::string>&) = nullptr;
         if (command == "create") run = create;
         else if (command == "produce") run = produce;
+        else if (command == "consume") run = consume;
         else throw UsageError("unknown command " + command);
 
         Client client(host, port);
