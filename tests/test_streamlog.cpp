@@ -529,3 +529,8 @@ TEST_F(ServerTest, ShutdownDisconnectsIdleClients) {
     server_.reset();  // would hang here if a client thread stayed blocked
     EXPECT_THROW(client.produce("orders", 0, "x"), std::exception);
 }
+
+int main(int argc, char** argv) {
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}
