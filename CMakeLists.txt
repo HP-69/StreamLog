@@ -38,6 +38,10 @@ add_executable(streamlog-server src/main.cpp)
 target_compile_options(streamlog-server PRIVATE -Wall -Wextra)
 target_link_libraries(streamlog-server PRIVATE streamlog)
 
+add_executable(streamlog-cli cli/client.cpp)
+target_compile_options(streamlog-cli PRIVATE -Wall -Wextra)
+target_link_libraries(streamlog-cli PRIVATE streamlog)
+
 # --- Tests -------------------------------------------------------------------
 include(CTest)
 if(BUILD_TESTING)
