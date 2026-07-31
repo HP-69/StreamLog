@@ -1,41 +1,11 @@
 #include "streamlog/client.hpp"
 
-#include <cerrno>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/socket.h>
+#include <stdexcept>
 
 #include "streamlog/bytes.hpp"
 
 namespace streamlog {
 namespace {
-
-UniqueFd connect_to(const std::string& host, std::uint16_t port) {
-    addrinfo hints{};
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    addrinfo* address = nullptr;
-    const int error =
-        ::getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &address);
-    if (error != 0) {
-        throw std::runtime_error("cannot resolve " + host + ": " + ::gai_strerror(error));
-    }
-
-    UniqueFd socket(::socket(address->ai_family, address->ai_socktype, address->ai_protocol));
-    const bool connected =
-        socket.valid() && ::connect(socket.get(), address->ai_addr, address->ai_addrlen) == 0;
-    const int saved_errno = errno;
-    ::freeaddrinfo(address);
-    if (!connected) {
-        errno = saved_errno;
-        throw_errno("connect to " + host + ":" + std::to_string(port));
-    }
-
-    const int on = 1;
-    ::setsockopt(socket.get(), IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
-    return socket;
-}
 
 void put_key(ByteWriter& out, const OffsetKey& key) {
     out.put_string(key.group);
@@ -45,11 +15,11 @@ void put_key(ByteWriter& out, const OffsetKey& key) {
 
 }  // namespace
 
-Client::Client(const std::string& host, std::uint16_t port) : socket_(connect_to(host, port)) {}
+Client::Client(const std::string& host, std::uint16_t port) : socket_(Socket::connect(host, port)) {}
 
 std::string Client::call(Opcode opcode, std::string_view payload) {
-    send_frame(socket_.get(), static_cast<std::uint8_t>(opcode), payload);
-    auto response = receive_frame(socket_.get());
+    send_frame(socket_, static_cast<std::uint8_t>(opcode), payload);
+    auto response = receive_frame(socket_);
     if (!response) throw std::runtime_error("broker closed the connection");
 
     const auto status = static_cast<Status>(response->type);

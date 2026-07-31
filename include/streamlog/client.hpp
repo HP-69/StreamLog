@@ -6,7 +6,6 @@
 #include <string_view>
 
 #include "streamlog/error.hpp"
-#include "streamlog/file.hpp"
 #include "streamlog/offset_store.hpp"
 #include "streamlog/partition.hpp"
 #include "streamlog/protocol.hpp"
@@ -31,7 +30,7 @@ private:
     // Sends one request and returns the payload of a successful response.
     std::string call(Opcode opcode, std::string_view payload);
 
-    UniqueFd socket_;
+    Socket socket_;
 };
 
 }  // namespace streamlog

@@ -7,7 +7,6 @@
 #include <thread>
 
 #include "streamlog/broker.hpp"
-#include "streamlog/file.hpp"
 #include "streamlog/protocol.hpp"
 
 namespace streamlog {
@@ -27,7 +26,7 @@ public:
 
 private:
     struct Connection {
-        UniqueFd socket;
+        Socket socket;
         std::thread thread;
         std::atomic<bool> finished = false;
     };
@@ -37,12 +36,10 @@ private:
     std::string handle(const Frame& request);
 
     Broker& broker_;
-    UniqueFd listener_;
+    Socket listener_;
     std::uint16_t port_ = 0;
 
-    // Self-pipe: closing the write end wakes the accept thread out of poll().
-    UniqueFd stop_read_;
-    UniqueFd stop_write_;
+    std::atomic<bool> stopping_ = false;
 
     // Only touched by the accept thread, and by the destructor after that
     // thread has been joined. So it needs no mutex.
