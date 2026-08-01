@@ -1,10 +1,10 @@
 #include "streamlog/record.hpp"
 
 #include <algorithm>
+#include <string_view>
 
 #include "streamlog/bytes.hpp"
 #include "streamlog/crc32.hpp"
-#include "streamlog/file.hpp"
 
 namespace streamlog {
 namespace {
@@ -64,7 +64,7 @@ bool RecordReader::buffer_has(std::size_t size) {
 
     const std::size_t chunk = static_cast<std::size_t>(
         std::min<std::uint64_t>(end_ - position_, std::max(size, kReadChunkSize)));
-    buffer_ = read_at(fd_, chunk, position_);
+    buffer_ = file_->read_at(chunk, position_);
     buffer_start_ = position_;
     return buffer_.size() >= size;
 }
