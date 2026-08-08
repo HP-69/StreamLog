@@ -5,6 +5,8 @@
 #include <optional>
 #include <string>
 
+#include "streamlog/file.hpp"
+
 namespace streamlog {
 
 // On-disk layout (big-endian):
@@ -30,8 +32,8 @@ std::string encode_record(const Record& record);
 class RecordReader {
 public:
     // Reads the byte range [position, end) of the file.
-    RecordReader(int fd, std::uint64_t position, std::uint64_t end)
-        : fd_(fd), position_(position), end_(end), buffer_start_(position) {}
+    RecordReader(const File& file, std::uint64_t position, std::uint64_t end)
+        : file_(&file), position_(position), end_(end), buffer_start_(position) {}
 
     // Returns nullopt at the end of the range or at the first invalid record.
     // position() == end tells the two cases apart.
@@ -44,7 +46,7 @@ private:
     // Makes sure `size` bytes starting at position_ are in the buffer.
     bool buffer_has(std::size_t size);
 
-    int fd_;
+    const File* file_;
     std::uint64_t position_;
     std::uint64_t end_;
     std::string buffer_;

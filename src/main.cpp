@@ -1,9 +1,9 @@
-#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <csignal>
 #include <iostream>
-#include <pthread.h>
 #include <string>
-#include <sys/resource.h>
+#include <thread>
 
 #include "streamlog/args.hpp"
 #include "streamlog/broker.hpp"
@@ -17,13 +17,9 @@ constexpr const char* kUsage =
     "usage: streamlog-server [--host 127.0.0.1] [--port 9092] [--data-dir ./data]\n"
     "                        [--max-segment-bytes 10485760] [--flush-interval-ms 1000]\n";
 
-// Every segment keeps a file open and the default limit is often only 256.
-void raise_open_file_limit() {
-    rlimit limit{};
-    if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) return;
-    limit.rlim_cur = std::min<rlim_t>(limit.rlim_max, 10240);
-    ::setrlimit(RLIMIT_NOFILE, &limit);
-}
+// A signal handler may do very little safely, so it only sets a flag.
+std::atomic<bool> stop_requested = false;
+void request_stop(int) { stop_requested = true; }
 
 }  // namespace
 
@@ -51,14 +47,11 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    // Block the signals before any thread starts (threads inherit the mask).
-    // They are then picked up by sigwait() below, so no signal handler is needed.
-    sigset_t signals;
-    sigemptyset(&signals);
-    sigaddset(&signals, SIGINT);
-    sigaddset(&signals, SIGTERM);
-    ::pthread_sigmask(SIG_BLOCK, &signals, nullptr);
-
+    std::signal(SIGINT, request_stop);  // Ctrl+C
+    std::signal(SIGTERM, request_stop);
+#ifdef _WIN32
+    std::signal(SIGBREAK, request_stop);  // Ctrl+Break
+#endif
     raise_open_file_limit();
 
     try {
@@ -67,8 +60,7 @@ int main(int argc, char** argv) {
         std::cout << "StreamLog listening on " << host << ":" << server.port() << ", data in "
                   << config.data_dir.string() << std::endl;
 
-        int signal = 0;
-        ::sigwait(&signals, &signal);
+        while (!stop_requested) std::this_thread::sleep_for(std::chrono::milliseconds(100));
         std::cout << "shutting down" << std::endl;
         // Destructors run in reverse order: first the server closes all
         // connections, then the broker does its final flush.

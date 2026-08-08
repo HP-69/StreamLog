@@ -58,7 +58,7 @@ private:
     Partition& find_partition(const std::string& topic, std::uint32_t partition) const;
 
     const BrokerConfig config_;
-    UniqueFd lock_file_;
+    File lock_file_;
     OffsetStore offsets_;
 
     // Guards the map only. Topics are never removed, so a Partition reference

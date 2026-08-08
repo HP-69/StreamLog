@@ -29,7 +29,7 @@ public:
     // Returns a reader whose next record is the one at `offset`.
     RecordReader reader_at(std::uint64_t offset) const;
 
-    void sync() const { sync_file(fd_.get()); }
+    void sync() const { file_.sync(); }
 
     std::uint64_t base_offset() const { return base_offset_; }
     std::uint64_t next_offset() const { return next_offset_; }
@@ -48,7 +48,7 @@ private:
 
     void track_record(std::uint64_t offset, std::uint64_t bytes);
 
-    UniqueFd fd_;
+    File file_;
     std::uint64_t base_offset_;
     std::uint64_t next_offset_;
     std::uint64_t size_ = 0;
