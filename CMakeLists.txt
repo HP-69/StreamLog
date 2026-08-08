@@ -42,6 +42,10 @@ add_executable(streamlog-cli cli/client.cpp)
 target_compile_options(streamlog-cli PRIVATE -Wall -Wextra)
 target_link_libraries(streamlog-cli PRIVATE streamlog)
 
+add_executable(streamlog-bench cli/bench.cpp)
+target_compile_options(streamlog-bench PRIVATE -Wall -Wextra)
+target_link_libraries(streamlog-bench PRIVATE streamlog)
+
 # --- Tests -------------------------------------------------------------------
 include(CTest)
 if(BUILD_TESTING)
@@ -54,6 +58,7 @@ if(BUILD_TESTING)
   set(INSTALL_GTEST OFF)
   set(BUILD_GMOCK OFF)
   FetchContent_MakeAvailable(googletest)
+  target_compile_options(gtest PRIVATE -w)  # not our code, not our warnings
 
   add_executable(test_streamlog tests/test_streamlog.cpp)
   target_compile_options(test_streamlog PRIVATE -Wall -Wextra)
