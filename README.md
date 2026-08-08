@@ -134,3 +134,58 @@ include/streamlog/      src/ has the matching .cpp files
 ├── server.hpp          connections and request handling
 └── client.hpp          client library used by the CLI and the benchmark
 ```
+
+## Storage
+
+```text
+data/
+├── offsets.dat
+└── orders/
+    ├── 0/
+    │   ├── 00000000000000000000.log     offsets 0 to 78,250
+    │   └── 00000000000000078251.log     active segment, starts at offset 78,251
+    └── 1/
+        └── 00000000000000000000.log
+```
+
+### Record format
+
+```text
+┌───────────┬───────────┬───────────────┬─────────────┬───────────────┐
+│ offset 8B │ length 4B │ timestamp 8B  │ checksum 4B │ payload  N B  │
+└───────────┴───────────┴───────────────┴─────────────┴───────────────┘
+```
+
+All integers are big-endian. The checksum covers the header fields as well as the payload, so a damaged
+length or offset is detected too.
+
+### Finding a message
+
+The index holds the file position of every 100th record. To read offset 250, the broker:
+
+1. binary-searches the segments for the file that contains it,
+2. binary-searches that segment's index and finds the entry for offset 200,
+3. scans forward 50 records from there.
+
+A full index would make step 3 unnecessary, but it would need 100 times the memory.
+
+### Crash recovery
+
+On startup every record is read and verified, which also rebuilds the index.
+
+- **Active segment:** the file is truncated at the first invalid record. This removes a write that was
+  cut off by a crash.
+- **Older segments:** these were `fsync`ed before the next one was created, so damage there is not a
+  torn write. The broker refuses to start instead of silently dropping data.
+
+### What survives a failure?
+
+A `PRODUCE` is acknowledged once the data is in the operating system's page cache. A background thread
+calls `fsync` every second.
+
+| Failure | Acknowledged messages |
+|---|---|
+| The broker crashes or is killed (`kill -9`) | Safe, because the page cache belongs to the kernel |
+| Power loss or kernel panic | Can lose up to roughly the last flush interval (1 s by default) |
+
+> On macOS, `fsync` hands data to the drive but does not force the drive to empty its own cache.
