@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ --version
+        shell: cmd
+      - run: .\build.bat test
+        shell: cmd
+      - run: .\build\streamlog-bench --local
+        shell: cmd
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -j4 all test
+      - run: make bench
