@@ -69,16 +69,8 @@ $(GTEST_READY):
 	@touch $@
 
 # --- Benchmark ----------------------------------------------------------------
-BENCH_PORT ?= 19092
-BENCH_ARGS ?=
-
-# The broker writes to a temporary directory that is removed afterwards.
-bench: $(BUILD)/streamlog-server $(BUILD)/streamlog-bench
-	@dir=$$(mktemp -d); \
-	$(BUILD)/streamlog-server --port $(BENCH_PORT) --data-dir "$$dir" & server=$$!; \
-	trap 'kill $$server; wait $$server; rm -rf "$$dir"' EXIT; \
-	sleep 1; \
-	$(BUILD)/streamlog-bench --port $(BENCH_PORT) $(BENCH_ARGS)
+bench: $(BUILD)/streamlog-bench
+	./$< --local
 
 clean:
 	rm -rf build build-*
