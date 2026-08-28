@@ -244,3 +244,31 @@ messages are read again but none are skipped.
 
 **One broker per data directory.** An `flock` prevents two processes from appending to the same files. The
 kernel releases it even if the broker crashes.
+
+## Benchmarks
+
+```bash
+./build/streamlog-server
+./build/streamlog-bench                # 100,000 messages of 100 bytes
+./build/streamlog-bench --size 1024
+```
+
+| 100,000 messages | 100 B | 1 KiB |
+|---|---:|---:|
+| **Produce throughput** | **61,768 msgs/sec** | **46,723 msgs/sec** |
+| Average latency | 16.2 µs | 21.4 µs |
+| p50 latency | 15.8 µs | 21.1 µs |
+| **p99 latency** | **23.0 µs** | **28.2 µs** |
+| Consume throughput | 2,812,442 msgs/sec | 441,538 msgs/sec |
+
+<sub>Apple M5, macOS 26.6, Apple clang 21, Release build. Median of 5 runs (100 B) and 3 runs (1 KiB), each
+metric on its own.</sub>
+
+How to read these numbers:
+
+- One producer sends one message at a time and waits for each reply, so produce throughput is limited by
+  the round trip and not by the disk.
+- Client and broker run on the same machine, so there is no real network latency.
+- Latency is measured up to the acknowledgement, which does not wait for `fsync`.
+- Consuming is much faster because one fetch returns up to 1,000 messages, here straight from the page
+  cache.
