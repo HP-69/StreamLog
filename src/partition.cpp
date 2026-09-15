@@ -4,7 +4,6 @@
 #include <chrono>
 #include <iostream>
 #include <iterator>
-#include <mutex>
 #include <stdexcept>
 
 namespace streamlog {
@@ -66,6 +65,7 @@ void Partition::add_segment(std::uint64_t base_offset) {
 std::uint64_t Partition::append(std::string payload) {
     if (payload.size() > kMaxPayloadSize) throw std::length_error("payload too large");
 
+    std::lock_guard turn(turnstile_);
     std::unique_lock lock(mutex_);
     const Record record{segments_.back()->next_offset(), now_ms(), std::move(payload)};
 
@@ -78,6 +78,11 @@ std::uint64_t Partition::append(std::string payload) {
     return record.offset;
 }
 
+std::shared_lock<std::shared_mutex> Partition::lock_for_reading() const {
+    std::lock_guard turn(turnstile_);  // released as soon as the read lock is held
+    return std::shared_lock(mutex_);
+}
+
 void Partition::roll_segment() {
     // The old segment is complete, so make it durable before moving on. This is
     // why recovery only ever has to repair the active segment.
@@ -87,7 +92,7 @@ void Partition::roll_segment() {
 
 FetchResult Partition::fetch(std::uint64_t offset, std::size_t max_records,
                              std::size_t max_bytes) const {
-    std::shared_lock lock(mutex_);
+    const auto lock = lock_for_reading();
     FetchResult result;
     result.end_offset = segments_.back()->next_offset();
     if (offset > result.end_offset) throw std::out_of_range("offset is past the end of the log");
@@ -113,7 +118,7 @@ FetchResult Partition::fetch(std::uint64_t offset, std::size_t max_records,
 void Partition::sync() {
     // A shared lock is enough: it keeps the active segment from changing while
     // still letting consumers read during the slow fsync.
-    std::shared_lock lock(mutex_);
+    const auto lock = lock_for_reading();
     if (!dirty_.exchange(false)) return;
     try {
         segments_.back()->sync();
@@ -130,12 +135,12 @@ const Segment& Partition::segment_for(std::uint64_t offset) const {
 }
 
 std::uint64_t Partition::end_offset() const {
-    std::shared_lock lock(mutex_);
+    const auto lock = lock_for_reading();
     return segments_.back()->next_offset();
 }
 
 std::size_t Partition::segment_count() const {
-    std::shared_lock lock(mutex_);
+    const auto lock = lock_for_reading();
     return segments_.size();
 }
 

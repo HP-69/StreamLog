@@ -62,11 +62,7 @@ void Broker::flush_loop() {
     while (!last_round) {
         // Wakes up after the interval, or right away when stopping.
         last_round = stop_signal_.wait_for(lock, config_.flush_interval, [&] { return stopping_; });
-        try {
-            flush_all();
-        } catch (const std::exception& error) {
-            std::cerr << "flush failed: " << error.what() << "\n";
-        }
+        flush_all();
     }
 }
 
@@ -79,8 +75,18 @@ void Broker::flush_all() {
             for (const auto& partition : topic) partitions.push_back(partition.get());
         }
     }
-    for (Partition* partition : partitions) partition->sync();
-    offsets_.flush();
+
+    // One failure must not stop the others. Whatever failed stays marked as
+    // dirty and is tried again in the next round.
+    auto attempt = [](auto flush) {
+        try {
+            flush();
+        } catch (const std::exception& error) {
+            std::cerr << "flush failed: " << error.what() << "\n";
+        }
+    };
+    for (Partition* partition : partitions) attempt([&] { partition->sync(); });
+    attempt([&] { offsets_.flush(); });
 }
 
 void Broker::load_topics() {
