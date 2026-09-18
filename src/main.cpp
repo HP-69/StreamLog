@@ -1,9 +1,7 @@
-#include <algorithm>
 #include <csignal>
 #include <iostream>
 #include <pthread.h>
 #include <string>
-#include <sys/resource.h>
 
 #include "streamlog/args.hpp"
 #include "streamlog/broker.hpp"
@@ -16,14 +14,6 @@ namespace {
 constexpr const char* kUsage =
     "usage: streamlog-server [--host 127.0.0.1] [--port 9092] [--data-dir ./data]\n"
     "                        [--max-segment-bytes 10485760] [--flush-interval-ms 1000]\n";
-
-// Every segment keeps a file open and the default limit is often only 256.
-void raise_open_file_limit() {
-    rlimit limit{};
-    if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) return;
-    limit.rlim_cur = std::min<rlim_t>(limit.rlim_max, 10240);
-    ::setrlimit(RLIMIT_NOFILE, &limit);
-}
 
 }  // namespace
 
