@@ -1,11 +1,9 @@
 #include "streamlog/broker.hpp"
 
 #include <algorithm>
-#include <cerrno>
-#include <fcntl.h>
 #include <iostream>
 #include <mutex>
-#include <sys/file.h>
+#include <stdexcept>
 
 namespace streamlog {
 namespace {
@@ -17,28 +15,26 @@ constexpr std::size_t kMaxFetchBytes = 1024 * 1024;
 constexpr const char* kOffsetsFile = "offsets.dat";
 
 // Topic names become directory names, so this also blocks paths like "../x".
-// Names starting with '.' are reserved for the broker's own files.
+// Names starting with '.' are reserved for the broker's own files, and Windows
+// silently drops a '.' at the end of a directory name.
 void check_topic_name(const std::string& name) {
     const bool valid_chars = std::ranges::all_of(name, [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
                c == '.' || c == '_' || c == '-';
     });
-    if (name.empty() || name.size() > 200 || name[0] == '.' || !valid_chars ||
+    if (name.empty() || name.size() > 200 || name.front() == '.' || name.back() == '.' || !valid_chars ||
         name.starts_with(kOffsetsFile)) {
         throw BrokerError(Status::BadRequest, "invalid topic name");
     }
 }
 
 // Two brokers appending to the same files would corrupt them. The kernel
-// releases this lock when the process ends, even after a crash.
-UniqueFd lock_data_dir(const fs::path& dir) {
+// releases the lock when the process ends, even after a crash.
+File lock_data_dir(const fs::path& dir) {
     fs::create_directories(dir);
-    UniqueFd fd = open_file(dir / ".lock", O_RDWR | O_CREAT);
-    if (::flock(fd.get(), LOCK_EX | LOCK_NB) < 0) {
-        if (errno != EWOULDBLOCK) throw_errno("flock");
-        throw std::runtime_error(dir.string() + " is in use by another broker");
-    }
-    return fd;
+    std::optional<File> lock = File::open_exclusive(dir / ".lock");
+    if (!lock) throw std::runtime_error(dir.string() + " is in use by another broker");
+    return std::move(*lock);
 }
 
 }  // namespace

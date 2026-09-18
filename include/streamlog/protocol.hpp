@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "streamlog/socket.hpp"
+
 namespace streamlog {
 
 // Requests and responses share one frame format (big-endian):
@@ -29,11 +31,11 @@ struct Frame {
 inline constexpr std::size_t kMaxFrameSize = 2 * 1024 * 1024;
 
 // Both throw std::system_error on socket errors.
-void send_frame(int socket, std::uint8_t type, std::string_view payload);
+void send_frame(Socket& socket, std::uint8_t type, std::string_view payload);
 
 // TCP is a byte stream without message boundaries, so this reads the length
 // first and then exactly that many bytes. Returns nullopt if the peer closed
 // the connection between two frames.
-std::optional<Frame> receive_frame(int socket);
+std::optional<Frame> receive_frame(Socket& socket);
 
 }  // namespace streamlog

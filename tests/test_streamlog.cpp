@@ -1,12 +1,11 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <fcntl.h>
 #include <filesystem>
 #include <optional>
+#include <random>
 #include <string>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 #include "streamlog/broker.hpp"
@@ -31,7 +30,7 @@ protected:
     void SetUp() override {
         const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
         dir_ = fs::temp_directory_path() /
-               ("streamlog_" + std::to_string(::getpid()) + "_" + info->name());
+               ("streamlog_" + std::to_string(std::random_device{}()) + "_" + info->name());
         fs::remove_all(dir_);
         fs::create_directories(dir_);
     }
@@ -107,11 +106,11 @@ TEST(Bytes, ReadingPastTheEndThrows) {
 using FileTest = TempDirTest;
 
 TEST_F(FileTest, ReadStopsAtEndOfFile) {
-    UniqueFd fd = open_file(dir_ / "file", O_RDWR | O_CREAT);
-    write_at(fd.get(), "hello world", 0);
-    EXPECT_EQ(read_at(fd.get(), 5, 6), "world");
-    EXPECT_EQ(read_at(fd.get(), 100, 6), "world");
-    EXPECT_EQ(read_at(fd.get(), 100, 50), "");
+    File file(dir_ / "file", File::Mode::ReadWrite);
+    file.write_at("hello world", 0);
+    EXPECT_EQ(file.read_at(5, 6), "world");
+    EXPECT_EQ(file.read_at(100, 6), "world");
+    EXPECT_EQ(file.read_at(100, 50), "");
 }
 
 TEST_F(FileTest, AtomicWriteReplacesContentAndLeavesNoTempFile) {
@@ -119,12 +118,12 @@ TEST_F(FileTest, AtomicWriteReplacesContentAndLeavesNoTempFile) {
     write_file_atomically(path, "a longer first version");
     write_file_atomically(path, "second");
 
-    EXPECT_EQ(read_at(open_file(path, O_RDONLY).get(), 100, 0), "second");
+    EXPECT_EQ(File(path, File::Mode::Read).read_at(100, 0), "second");
     EXPECT_FALSE(fs::exists(dir_ / "state.tmp"));
 }
 
 TEST_F(FileTest, OpeningMissingFileThrows) {
-    EXPECT_THROW(open_file(dir_ / "missing", O_RDONLY), std::system_error);
+    EXPECT_THROW(File(dir_ / "missing", File::Mode::Read), std::system_error);
 }
 
 // --- Record format -----------------------------------------------------------
@@ -148,10 +147,10 @@ TEST_F(RecordTest, ReaderReturnsRecordsInOrder) {
     const std::string big(200'000, 'x');
     const std::string bytes = encode_record({0, 1, "first"}) + encode_record({1, 2, big}) +
                               encode_record({2, 3, ""});
-    UniqueFd fd = open_file(dir_ / "log", O_RDWR | O_CREAT);
-    write_at(fd.get(), bytes, 0);
+    File file(dir_ / "log", File::Mode::ReadWrite);
+    file.write_at(bytes, 0);
 
-    RecordReader reader(fd.get(), 0, bytes.size());
+    RecordReader reader(file, 0, bytes.size());
     EXPECT_EQ(reader.next()->payload, "first");
     EXPECT_EQ(reader.next()->payload, big);
     EXPECT_EQ(reader.next()->payload, "");
@@ -161,12 +160,12 @@ TEST_F(RecordTest, ReaderReturnsRecordsInOrder) {
 
 TEST_F(RecordTest, AnyFlippedByteIsDetected) {
     const std::string good = encode_record({7, 1234, "payload"});
-    UniqueFd fd = open_file(dir_ / "log", O_RDWR | O_CREAT);
+    File file(dir_ / "log", File::Mode::ReadWrite);
     for (std::size_t i = 0; i < good.size(); ++i) {
         std::string bad = good;
         bad[i] ^= 0x01;
-        write_at(fd.get(), bad, 0);
-        EXPECT_FALSE(RecordReader(fd.get(), 0, bad.size()).next().has_value()) << "byte " << i;
+        file.write_at(bad, 0);
+        EXPECT_FALSE(RecordReader(file, 0, bad.size()).next().has_value()) << "byte " << i;
     }
 }
 
@@ -315,7 +314,7 @@ TEST_F(PartitionTest, BadChecksumAtTheTailIsRemoved) {
         Partition partition(dir_, kSegmentBytes);
         append_numbered(partition, 3);
     }
-    write_at(open_file(log, O_RDWR).get(), "X", fs::file_size(log) - 1);
+    File(log, File::Mode::ReadWrite).write_at("X", fs::file_size(log) - 1);
 
     Partition recovered(dir_, kSegmentBytes);
     EXPECT_EQ(recovered.end_offset(), 2u);
@@ -326,7 +325,7 @@ TEST_F(PartitionTest, RefusesToOpenWhenAnOlderSegmentIsCorrupt) {
         Partition partition(dir_, 1024);
         append_numbered(partition, 200);
     }
-    write_at(open_file(dir_ / Segment::file_name(0), O_RDWR).get(), "X", 30);
+    File(dir_ / Segment::file_name(0), File::Mode::ReadWrite).write_at("X", 30);
     EXPECT_THROW(Partition(dir_, 1024), std::runtime_error);
 }
 
@@ -414,7 +413,7 @@ TEST_F(BrokerTest, ReportsCallerMistakes) {
 
     EXPECT_EQ(status_of([&] { broker.create_topic("orders", 1); }), Status::TopicExists);
     EXPECT_EQ(status_of([&] { broker.create_topic("empty", 0); }), Status::BadRequest);
-    for (const char* name : {"", "../escape", "a/b", ".hidden", "offsets.dat"}) {
+    for (const char* name : {"", "../escape", "a/b", ".hidden", "dot.", "offsets.dat"}) {
         EXPECT_EQ(status_of([&] { broker.create_topic(name, 1); }), Status::BadRequest) << name;
     }
     EXPECT_EQ(status_of([&] { broker.produce("missing", 0, "x"); }), Status::UnknownTopic);

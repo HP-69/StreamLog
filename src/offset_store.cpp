@@ -1,6 +1,5 @@
 #include "streamlog/offset_store.hpp"
 
-#include <fcntl.h>
 #include <stdexcept>
 
 #include "streamlog/bytes.hpp"
@@ -59,7 +58,7 @@ void OffsetStore::flush() {
 
 void OffsetStore::load() {
     const std::string data =
-        read_at(open_file(file_, O_RDONLY).get(), std::filesystem::file_size(file_), 0);
+        File(file_, File::Mode::Read).read_at(std::filesystem::file_size(file_), 0);
 
     // The last four bytes are the checksum of everything before them.
     const std::string_view view(data);
