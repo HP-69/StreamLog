@@ -1,17 +1,50 @@
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <format>
 #include <iostream>
+#include <optional>
+#include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "streamlog/args.hpp"
+#include "streamlog/broker.hpp"
 #include "streamlog/client.hpp"
+#include "streamlog/server.hpp"
 
 using namespace streamlog;
 using Clock = std::chrono::steady_clock;
 
 namespace {
+
+// A broker inside this process, with its data in a temporary directory. The
+// benchmark still talks to it over TCP.
+class LocalBroker {
+public:
+    LocalBroker() {
+        broker_.emplace(BrokerConfig{.data_dir = dir_});
+        server_.emplace(*broker_, "127.0.0.1", 0);
+    }
+    ~LocalBroker() {
+        server_.reset();
+        broker_.reset();
+        std::error_code ignored;
+        std::filesystem::remove_all(dir_, ignored);
+    }
+    LocalBroker(const LocalBroker&) = delete;
+    LocalBroker& operator=(const LocalBroker&) = delete;
+
+    std::uint16_t port() const { return server_->port(); }
+
+private:
+    std::filesystem::path dir_ =
+        std::filesystem::temp_directory_path() /
+        ("streamlog-bench-" + std::to_string(std::random_device{}()));
+    std::optional<Broker> broker_;
+    std::optional<Server> server_;
+};
 
 double seconds_since(Clock::time_point start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
@@ -53,12 +86,17 @@ int main(int argc, char** argv) {
     std::uint16_t port = 9092;
     std::uint32_t messages = 100'000;
     std::uint32_t size = 100;
+    bool local = false;
 
     try {
-        for (int i = 1; i < argc; i += 2) {
+        for (int i = 1; i < argc; ++i) {
             const std::string flag = argv[i];
-            if (i + 1 == argc) throw std::invalid_argument(flag + " needs a value");
-            const std::string value = argv[i + 1];
+            if (flag == "--local") {
+                local = true;
+                continue;
+            }
+            if (++i == argc) throw std::invalid_argument(flag + " needs a value");
+            const std::string value = argv[i];
             if (flag == "--host") host = value;
             else if (flag == "--port") port = parse_number<std::uint16_t>(value);
             else if (flag == "--messages") messages = parse_number<std::uint32_t>(value);
@@ -69,11 +107,19 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) {
         std::cerr << error.what() << "\n"
                   << "usage: streamlog-bench [--host 127.0.0.1] [--port 9092]\n"
-                     "                       [--messages 100000] [--size 100]\n";
+                     "                       [--messages 100000] [--size 100]\n"
+                     "       --local   start a temporary broker instead of connecting to one\n";
         return 2;
     }
 
     try {
+        std::optional<LocalBroker> local_broker;
+        if (local) {
+            local_broker.emplace();
+            host = "127.0.0.1";
+            port = local_broker->port();
+        }
+
         // A new topic for every run, so results do not depend on earlier ones.
         const std::string topic =
             "bench-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
