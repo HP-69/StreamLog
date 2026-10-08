@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <string>
 #include <vector>
@@ -46,6 +47,7 @@ public:
     std::size_t segment_count() const;
 
 private:
+    std::shared_lock<std::shared_mutex> lock_for_reading() const;
     void load_segments();
     void roll_segment();
     void add_segment(std::uint64_t base_offset);
@@ -55,6 +57,11 @@ private:
     const std::uint64_t max_segment_bytes_;
 
     std::atomic<bool> dirty_ = false;  // appended to since the last sync
+
+    // std::shared_mutex makes no fairness promise. On Linux, a steady stream of
+    // readers can keep a writer waiting forever. So everyone passes through the
+    // turnstile first: a waiting writer holds it, and new readers queue behind.
+    mutable std::mutex turnstile_;
     mutable std::shared_mutex mutex_;
     std::vector<std::unique_ptr<Segment>> segments_;  // sorted by base offset
 };
