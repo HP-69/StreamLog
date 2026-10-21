@@ -5,8 +5,9 @@
 **A small, persistent event streaming broker in C++23. The core ideas of Kafka on a single node.**
 
 ![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?logo=cplusplus&logoColor=white)
-![CMake](https://img.shields.io/badge/CMake-3.20%2B-064F8C?logo=cmake&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
 ![Tests](https://img.shields.io/badge/tests-GoogleTest-4285F4)
+[![CI](https://github.com/HP-69/StreamLog/actions/workflows/ci.yml/badge.svg)](https://github.com/HP-69/StreamLog/actions/workflows/ci.yml)
 ![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-none-2ea44f)
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Storage](#storage) · [Protocol](#protocol) · [Benchmarks](#benchmarks)
@@ -19,7 +20,8 @@ Producers append messages to a **topic**. The broker stores them in order on dis
 consumers read them back at their own pace. A message is not deleted when it is read: each consumer
 group just remembers its position, called an **offset**.
 
-StreamLog is built directly on POSIX files, sockets and threads.
+StreamLog is plain C++ on top of the operating system: files, sockets and threads, with no libraries to
+install. It is built for **Windows** and also runs on Linux and macOS.
 
 | Feature | How it works |
 |---|---|
@@ -33,31 +35,36 @@ StreamLog is built directly on POSIX files, sockets and threads.
 
 ## Quick start
 
-You need CMake 3.20+ and a C++23 compiler. GoogleTest is downloaded during configuration.
+**1. Install a C++ compiler** (skip this if `g++ --version` already shows 13 or newer), then open a new
+terminal:
 
-```bash
-cmake -B build
-cmake --build build -j
-ctest --test-dir build
+```bat
+winget install BrechtSanders.WinLibs.POSIX.UCRT
 ```
 
-Start the broker:
+**2. Build** from the project folder:
 
-```bash
-./build/streamlog-server
+```bat
+.\build.bat
+```
+
+**3. Start the broker.** Stop it with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+
+```bat
+.\build\streamlog-server
 ```
 
 Then, in another terminal:
 
 ```console
-$ ./build/streamlog-cli create orders 2
+> .\build\streamlog-cli create orders 2
 created orders
 
-$ ./build/streamlog-cli produce orders 0 "order created" "order paid"
+> .\build\streamlog-cli produce orders 0 "order created" "order paid"
 offset 0
 offset 1
 
-$ ./build/streamlog-cli consume orders 0 --from 0
+> .\build\streamlog-cli consume orders 0 --from 0
 0	order created
 1	order paid
 ```
@@ -65,12 +72,21 @@ $ ./build/streamlog-cli consume orders 0 --from 0
 With a consumer group, reading resumes where the group stopped:
 
 ```console
-$ ./build/streamlog-cli consume orders 0 --group billing --max 1
+> .\build\streamlog-cli consume orders 0 --group billing --max 1
 0	order created
 
-$ ./build/streamlog-cli consume orders 0 --group billing
+> .\build\streamlog-cli consume orders 0 --group billing
 1	order paid
 ```
+
+| Command | What it does |
+|---|---|
+| `.\build.bat` | Build the server, the CLI and the benchmark |
+| `.\build.bat test` | Build and run the unit tests |
+| `.\build.bat bench` | Build and run the benchmark |
+| `.\build.bat clean` | Delete all build output |
+
+On Linux and macOS, use `make`, `make test`, `make bench` and `make clean`.
 
 <details>
 <summary><b>All commands and options</b></summary>
@@ -89,6 +105,7 @@ streamlog-cli [--host 127.0.0.1] [--port 9092] <command>
       --follow          keep waiting for new messages
 
 streamlog-bench [--host 127.0.0.1] [--port 9092] [--messages 100000] [--size 100]
+                [--local]   start a temporary broker instead of connecting to one
 ```
 
 </details>
@@ -103,13 +120,13 @@ flowchart TB
         S["<b>Server</b><br/>accept thread + one thread per client"]
         B["<b>Broker</b><br/>topic name → partitions"]
         PA["<b>Partition</b><br/>std::shared_mutex"]
-        SE["<b>Segment</b><br/>sparse index + file descriptor"]
+        SE["<b>Segment</b><br/>sparse index + open file"]
         O["<b>OffsetStore</b><br/>group, topic, partition → offset"]
         F["<b>Flusher thread</b><br/>every second"]
 
         S --> B --> PA --> SE
         B --> O
-        F -.->|fsync| PA
+        F -.->|sync to disk| PA
         F -.->|snapshot| O
     end
 
@@ -118,13 +135,14 @@ flowchart TB
 ```
 
 Each layer only knows the one below it. `Broker` has no networking code, so most tests use it directly
-without opening a socket.
+without opening a socket. All operating system calls are inside `File` and `Socket`.
 
 ```text
 include/streamlog/      src/ has the matching .cpp files
 ├── bytes.hpp           big-endian encoding and bounds-checked decoding
 ├── crc32.hpp           checksum
-├── file.hpp            RAII file descriptor, pread/pwrite/fsync helpers
+├── file.hpp            files        (file_windows.cpp, file_posix.cpp)
+├── socket.hpp          TCP sockets  (Winsock or BSD sockets)
 ├── record.hpp          record format and buffered reader
 ├── segment.hpp         one log file and its index
 ├── partition.hpp       rolling, locking, startup recovery
@@ -175,20 +193,18 @@ On startup every record is read and verified, which also rebuilds the index.
 
 - **Active segment:** the file is truncated at the first invalid record. This removes a write that was
   cut off by a crash.
-- **Older segments:** these were `fsync`ed before the next one was created, so damage there is not a
+- **Older segments:** these were synced to disk before the next one was created, so damage there is not a
   torn write. The broker refuses to start instead of silently dropping data.
 
 ### What survives a failure?
 
 A `PRODUCE` is acknowledged once the data is in the operating system's page cache. A background thread
-calls `fsync` every second.
+forces it to disk every second (`FlushFileBuffers` on Windows, `fsync` elsewhere).
 
 | Failure | Acknowledged messages |
 |---|---|
-| The broker crashes or is killed (`kill -9`) | Safe, because the page cache belongs to the kernel |
-| Power loss or kernel panic | Can lose up to roughly the last flush interval (1 s by default) |
-
-> On macOS, `fsync` hands data to the drive but does not force the drive to empty its own cache.
+| The broker crashes or is killed | Safe, because the page cache belongs to the operating system |
+| Power loss or system crash | Can lose up to roughly the last flush interval (1 s by default) |
 
 ## Protocol
 
@@ -226,63 +242,71 @@ can be up to 1 MiB, and one fetch returns about 1 MiB at most.
 
 **Reader/writer lock per partition.** Appends take the `std::shared_mutex` exclusively, because assigning
 an offset and writing the record must happen as one step. Fetches share it. They can run in parallel
-because `pread` takes the position as an argument, while `read` would move a file position shared by all
-threads.
+because every read passes its own file position instead of moving one shared by all threads.
 
-**`fsync` under the shared lock.** Consumers keep reading during a slow `fsync`. Producers to that
-partition wait for it.
+**A turnstile against starvation.** `std::shared_mutex` does not promise fairness. On Linux, busy readers
+could lock a writer out almost completely: one concurrency test took 117 seconds instead of a fraction of
+a second. Now everyone passes a small mutex first. A waiting writer holds it, so new readers queue behind.
+
+**Syncing under the shared lock.** Consumers that are already reading can continue during a slow disk
+sync. Producers to that partition wait for it.
 
 **Atomic replace for offsets.** `offsets.dat` is written to a temporary file, synced and then renamed.
 After a crash the file is either the old version or the new one, never half of each.
 
-**Clean shutdown.** The signals are blocked in every thread, and `main` waits for them with `sigwait`. The
-server then wakes its accept thread through a pipe, calls `shutdown()` on each socket to unblock `recv`,
-and joins every thread before the final flush.
+**Clean shutdown.** Ctrl+C only sets a flag, since very little is safe inside a signal handler. The server
+then stops accepting, shuts down each socket to wake the thread blocked on it, and joins every thread
+before the final flush.
 
 **At-least-once delivery.** The CLI commits after it has printed a batch. If it crashes in between, those
 messages are read again but none are skipped.
 
-**One broker per data directory.** An `flock` prevents two processes from appending to the same files. The
-kernel releases it even if the broker crashes.
+**One broker per data directory.** An exclusively opened lock file prevents two processes from appending to
+the same files. The operating system releases it even if the broker crashes.
 
 ## Benchmarks
 
-```bash
-./build/streamlog-server
-./build/streamlog-bench                # 100,000 messages of 100 bytes
-./build/streamlog-bench --size 1024
+```bat
+.\build.bat bench
+.\build\streamlog-bench --local --size 1024
 ```
 
-| 100,000 messages | 100 B | 1 KiB |
-|---|---:|---:|
-| **Produce throughput** | **61,768 msgs/sec** | **46,723 msgs/sec** |
-| Average latency | 16.2 µs | 21.4 µs |
-| p50 latency | 15.8 µs | 21.1 µs |
-| **p99 latency** | **23.0 µs** | **28.2 µs** |
-| Consume throughput | 2,812,442 msgs/sec | 441,538 msgs/sec |
+`--local` starts a temporary broker inside the benchmark. Leave it out to test one that is already running.
 
-<sub>Apple M5, macOS 26.6, Apple clang 21, Release build. Median of 5 runs (100 B) and 3 runs (1 KiB), each
-metric on its own.</sub>
+Results on Windows, 100,000 messages of 100 bytes:
+
+| | Machine A | Machine B |
+|---|---:|---:|
+| **Produce throughput** | **32,480 msgs/sec** | **13,341 msgs/sec** |
+| Average latency | 30.8 µs | 74.9 µs |
+| p50 latency | 28.9 µs | 75.6 µs |
+| **p99 latency** | **49.5 µs** | **124.0 µs** |
+| Consume throughput | 1,300,979 msgs/sec | 769,112 msgs/sec |
+
+<sub>Two GitHub Actions `windows-latest` virtual machines, g++ 15.2. Median of 4 runs each, every metric on
+its own. The same code ran on both, so the gap comes from the shared cloud hardware. A normal PC will give
+different numbers.</sub>
 
 How to read these numbers:
 
 - One producer sends one message at a time and waits for each reply, so produce throughput is limited by
   the round trip and not by the disk.
 - Client and broker run on the same machine, so there is no real network latency.
-- Latency is measured up to the acknowledgement, which does not wait for `fsync`.
+- Latency is measured up to the acknowledgement, which does not wait for the data to reach the disk.
 - Consuming is much faster because one fetch returns up to 1,000 messages, here straight from the page
   cache.
 
 ## Tests
 
 The 38 tests cover append and fetch, segment rolling, index rebuild, offset persistence, and the server over
-real sockets. The recovery test cuts the last record at every possible byte. To run them with a sanitizer:
+real sockets. The recovery test cuts the last record at every possible byte.
 
-```bash
-cmake -B build-tsan -DSTREAMLOG_SANITIZE=thread        # or: address, undefined
-cmake --build build-tsan -j
-ctest --test-dir build-tsan
+```bat
+.\build.bat test
 ```
+
+Every push is tested on Windows and Linux. On Linux and macOS the tests can also run with a sanitizer, for
+example `make test SANITIZE=thread`.
 
 ## Limitations
 
