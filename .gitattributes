@@ -1,3 +1,7 @@
+# Same line endings on Windows, Linux and macOS.
+*.cpp     text eol=lf linguist-language=C++
+*.hpp     text eol=lf linguist-language=C++
+
 # Build scripts are tooling, so leave them out of the language statistics.
-Makefile  linguist-detectable=false
-*.bat     linguist-detectable=false text eol=crlf
+Makefile  text eol=lf linguist-detectable=false
+*.bat     text eol=crlf linguist-detectable=false
