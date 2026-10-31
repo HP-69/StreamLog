@@ -1,12 +1,13 @@
 #include "streamlog/server.hpp"
 
 #include <chrono>
-#include <iostream>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 
 #include "streamlog/bytes.hpp"
+#include "streamlog/log.hpp"
 
 namespace streamlog {
 
@@ -41,8 +42,9 @@ void Server::accept_loop() {
         connection.socket = std::move(*client);
         try {
             connection.thread = std::thread([this, &connection] { serve(connection); });
-        } catch (const std::system_error&) {
+        } catch (const std::system_error& error) {
             // The OS refused another thread: drop this client, keep the rest.
+            log(LogLevel::Warn, std::string("refused a client: ") + error.what());
             connections_.pop_back();
         }
     }
@@ -62,16 +64,20 @@ void Server::serve(Connection& connection) {
             } catch (const std::out_of_range&) {  // from ByteReader
                 status = Status::BadRequest;
                 payload = "request is too short";
+            } catch (const std::invalid_argument&) {  // from ByteReader::expect_end
+                status = Status::BadRequest;
+                payload = "request is too long";
             } catch (const std::exception& error) {
-                std::cerr << "request failed: " << error.what() << "\n";
+                log(LogLevel::Error, std::string("request failed: ") + error.what());
                 status = Status::InternalError;
                 payload = "internal error";
             }
             send_frame(socket, static_cast<std::uint8_t>(status), payload);
         }
-    } catch (const std::exception&) {
+    } catch (const std::exception& error) {
         // The connection broke or sent garbage framing. Dropping this client
         // is all there is to do; the others are not affected.
+        log(LogLevel::Debug, std::string("dropped a client: ") + error.what());
     }
     // Tell the peer now. The socket itself is closed when the accept thread
     // removes this entry, so the destructor never touches a reused handle.
@@ -87,13 +93,16 @@ std::string Server::handle(const Frame& request) {
         case Opcode::CreateTopic: {
             const auto topic = in.get_string();
             const auto partitions = in.get<std::uint32_t>();
+            in.expect_end();
             broker_.create_topic(topic, partitions);
             break;
         }
         case Opcode::Produce: {
             const auto topic = in.get_string();
             const auto partition = in.get<std::uint32_t>();
-            out.put(broker_.produce(topic, partition, in.get_blob()));
+            auto message = in.get_blob();
+            in.expect_end();
+            out.put(broker_.produce(topic, partition, std::move(message)));
             break;
         }
         case Opcode::Fetch: {
@@ -101,6 +110,7 @@ std::string Server::handle(const Frame& request) {
             const auto partition = in.get<std::uint32_t>();
             const auto offset = in.get<std::uint64_t>();
             const auto max_records = in.get<std::uint32_t>();
+            in.expect_end();
             const FetchResult result = broker_.fetch(topic, partition, offset, max_records);
 
             out.put(result.end_offset);
@@ -114,11 +124,14 @@ std::string Server::handle(const Frame& request) {
         }
         case Opcode::CommitOffset: {
             OffsetKey key{in.get_string(), in.get_string(), in.get<std::uint32_t>()};
-            broker_.commit_offset(key, in.get<std::uint64_t>());
+            const auto offset = in.get<std::uint64_t>();
+            in.expect_end();
+            broker_.commit_offset(key, offset);
             break;
         }
         case Opcode::FetchOffset: {
             OffsetKey key{in.get_string(), in.get_string(), in.get<std::uint32_t>()};
+            in.expect_end();
             const auto offset = broker_.committed_offset(key);
             out.put(static_cast<std::uint8_t>(offset.has_value()));
             out.put(offset.value_or(0));

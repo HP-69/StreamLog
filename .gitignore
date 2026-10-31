@@ -1,5 +1,6 @@
 build*/
 data/
+streamlog.conf
 third_party/
 .DS_Store
 .vscode/

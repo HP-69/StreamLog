@@ -25,6 +25,19 @@ std::optional<std::uint64_t> OffsetStore::committed(const OffsetKey& key) const 
     return it->second;
 }
 
+std::size_t OffsetStore::rewind_past(const std::string& topic, std::uint32_t partition,
+                                     std::uint64_t end) {
+    std::lock_guard lock(mutex_);
+    std::size_t moved = 0;
+    for (auto& [key, offset] : offsets_) {
+        if (key.topic != topic || key.partition != partition || offset <= end) continue;
+        offset = end;
+        dirty_ = true;
+        ++moved;
+    }
+    return moved;
+}
+
 void OffsetStore::flush() {
     std::lock_guard flush_lock(flush_mutex_);
 

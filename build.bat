@@ -18,7 +18,7 @@ where g++ >nul 2>nul || (
 )
 
 rem -static puts the C++ runtime into the .exe, so it runs on any Windows PC.
-set FLAGS=-std=c++23 -O2 -Wall -Wextra -Iinclude
+set FLAGS=-std=c++23 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Iinclude
 set LIBS=-static -lws2_32
 
 if not exist build\obj mkdir build\obj

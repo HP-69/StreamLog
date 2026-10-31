@@ -8,14 +8,15 @@
 
 CXX      ?= c++
 CXXFLAGS ?= -O2
-CXXFLAGS += -std=c++23 -Wall -Wextra -pthread
-CPPFLAGS += -Iinclude -MMD -MP
+# `override` keeps the required flags when CXXFLAGS is set on the command line.
+override CXXFLAGS += -std=c++23 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -pthread
+override CPPFLAGS += -Iinclude -MMD -MP
 BUILD    := build
 
 # Sanitizer builds get their own directory. Run `make clean` before switching
 # from one sanitizer to another.
 ifdef SANITIZE
-  CXXFLAGS += -fsanitize=$(SANITIZE) -fno-omit-frame-pointer -g
+  override CXXFLAGS += -fsanitize=$(SANITIZE) -fno-omit-frame-pointer -g
   BUILD    := build-sanitize
 endif
 
@@ -53,7 +54,7 @@ test: $(BUILD)/test_streamlog
 
 $(BUILD)/test_streamlog: $(BUILD)/tests/test_streamlog.o $(BUILD)/gtest.o $(LIB_OBJS)
 
-$(BUILD)/tests/%.o: CPPFLAGS += -isystem $(GTEST_DIR)/include
+$(BUILD)/tests/%.o: override CPPFLAGS += -isystem $(GTEST_DIR)/include
 $(BUILD)/tests/test_streamlog.o: | $(GTEST_READY)
 
 $(BUILD)/gtest.o: $(GTEST_READY)

@@ -10,7 +10,7 @@
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white)
 ![Linux & macOS](https://img.shields.io/badge/POSIX-Linux%20%7C%20macOS-FCC624?style=for-the-badge&logo=linux&logoColor=black)
 [![CI](https://github.com/HP-69/StreamLog/actions/workflows/ci.yml/badge.svg?style=for-the-badge)](https://github.com/HP-69/StreamLog/actions/workflows/ci.yml)
-![Tests](https://img.shields.io/badge/GoogleTest-38%20tests-4285F4?style=for-the-badge&logo=google&logoColor=white)
+![Tests](https://img.shields.io/badge/GoogleTest-48%20tests-4285F4?style=for-the-badge&logo=google&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/Runtime%20Deps-0-2ea44f?style=for-the-badge)
 
 **The core architecture of Apache Kafka distilled into a single-node, zero-dependency C++23 broker.**
@@ -145,7 +145,7 @@ offset 2
 | Windows (`build.bat`) | Linux / macOS (`Makefile`) | Action |
 |---|---|---|
 | `.\build.bat` | `make` | Build `streamlog-server`, `streamlog-cli`, and `streamlog-bench` |
-| `.\build.bat test` | `make test` | Download GoogleTest 1.17.0 (SHA-256 verified), build & run all 38 tests |
+| `.\build.bat test` | `make test` | Download GoogleTest 1.17.0 (SHA-256 verified), build & run all 48 tests |
 | `.\build.bat bench` | `make bench` | Build & run `streamlog-bench --local` against an ephemeral TCP broker |
 | `.\build.bat clean` | `make clean` | Delete all build directories (`build/` and `build-*/`) |
 | — | `make test SANITIZE=thread` | Build & run tests under ThreadSanitizer (isolated in `build-sanitize/`) |
@@ -163,6 +163,7 @@ Numeric CLI arguments are parsed with `std::from_chars` (`include/streamlog/args
 ```text
 streamlog-server [--host 127.0.0.1] [--port 9092] [--data-dir ./data]
                  [--max-segment-bytes 10485760] [--flush-interval-ms 1000]
+                 [--log-level debug|info|warn|error] [--config <file>]
 ```
 
 | Flag | Default | Description |
@@ -171,7 +172,18 @@ streamlog-server [--host 127.0.0.1] [--port 9092] [--data-dir ./data]
 | `--port` | `9092` | TCP port (`0` lets the OS pick an ephemeral free port) |
 | `--data-dir` | `./data` | Root directory for `.lock`, `offsets.dat`, and `<topic>/<partition>/*.log` |
 | `--max-segment-bytes` | `10485760` (`10 MiB`) | Roll active segment to a new file once `size + record_size` exceeds this |
-| `--flush-interval-ms` | `1000` (`1 s`) | Background flusher wake interval; bounds power-loss exposure |
+| `--flush-interval-ms` | `1000` (`1 s`) | Background flusher wake interval (at least `1`); bounds power-loss exposure |
+| `--log-level` | `info` | Lowest level written to stderr: `debug` (also shows dropped clients), `info`, `warn`, `error` |
+| `--config` | *(none)* | Read options from a file; see below |
+
+The server needs no configuration. To keep settings in a file, copy [`config.example`](config.example), which documents every option and its default:
+
+```console
+$ cp config.example streamlog.conf
+$ ./build/streamlog-server --config streamlog.conf
+```
+
+The file holds `name = value` lines using the flag names without `--`; lines starting with `#` are comments. Flags on the command line win over the file.
 
 </details>
 
@@ -554,7 +566,7 @@ Primitive encodings:
 | Status | Enum | Meaning | Connection Behavior |
 |---:|---|---|---|
 | `0` | `Status::Ok` | Request succeeded | Stays open |
-| `1` | `Status::BadRequest` | Invalid topic name, bad partition count, payload > 1 MiB, empty group, unknown opcode, or truncated request | Stays open (error text in payload) |
+| `1` | `Status::BadRequest` | Invalid topic name, bad partition count, payload > 1 MiB, empty group, unknown opcode, or a request that is too short or has bytes left over | Stays open (error text in payload) |
 | `2` | `Status::UnknownTopic` | Topic or partition does not exist | Stays open (error text in payload) |
 | `3` | `Status::TopicExists` | Topic already exists in map or on disk (case-insensitive check) | Stays open (error text in payload) |
 | `4` | `Status::OffsetOutOfRange` | `fetch` or `commit_offset` requested past `end_offset` | Stays open (error text in payload) |
@@ -630,6 +642,7 @@ All OS-specific code lives strictly in 3 files: `src/file_windows.cpp`, `src/fil
 | **Broker crash (`SIGKILL` / Task Manager)** | **Safe** — page cache belongs to the OS kernel; next startup truncates any partial tail record |
 | **Power loss / kernel panic** | May lose up to ~`flush_interval` (`1 s` default) of recent appends and offset commits |
 | **Crash mid-`offsets.dat` write** | Safe — atomic `.tmp → sync → rename` leaves either the complete old or complete new snapshot |
+| **Power loss keeps a commit but loses the records it covers** | On startup the group is moved back to the end of the recovered log (with a warning), so it does not skip new records that reuse those offsets |
 | **Crash mid-topic creation** | Safe — `.new-topic` staging directory is wiped on next creation attempt |
 | **Crash leaving `.lock` behind** | Safe — OS automatically releases file locks on process termination |
 | **Corruption in active segment** | Detected via CRC-32; truncated at first bad record on startup with stderr warning |
@@ -645,6 +658,7 @@ All OS-specific code lives strictly in 3 files: `src/file_windows.cpp`, `src/fil
 ```text
 StreamLog/
 ├── build.bat                        # Windows build, test, bench & clean script (-static -lws2_32)
+├── config.example                   # Documented server options with their defaults
 ├── Makefile                         # Linux / macOS build, test, sanitizer, run & bench script
 ├── .github/workflows/ci.yml         # GitHub Actions CI (windows-latest + ubuntu-latest)
 ├── docs/
@@ -661,6 +675,8 @@ StreamLog/
 ├── include/streamlog/
 │   ├── args.hpp                     # Strict unsigned integer CLI parsing (std::from_chars)
 │   ├── bytes.hpp                    # Big-endian ByteWriter & bounds-checked ByteReader
+│   ├── log.hpp                      # Leveled logging to stderr
+│   ├── server_config.hpp            # Server options from flags and --config files
 │   ├── crc32.hpp                    # Continuable IEEE 802.3 CRC-32 checksum
 │   ├── error.hpp                    # Status codes (0..5) & BrokerError exception
 │   ├── file.hpp                     # Cross-platform RAII positional File & atomic replace
@@ -682,7 +698,7 @@ StreamLog/
 │   ├── client.cpp                   # streamlog-cli executable
 │   └── bench.cpp                    # streamlog-bench executable (supports --local)
 └── tests/
-    └── test_streamlog.cpp           # 38 GoogleTest unit & integration tests
+    └── test_streamlog.cpp           # 48 GoogleTest unit & integration tests
 ```
 
 ---
@@ -749,19 +765,20 @@ Measured on Windows (`100,000` messages × `100 bytes`, `windows-latest` GitHub 
 
 ## Tests & CI
 
-Every push and PR to `main` runs **build, 38 GoogleTest cases, and `streamlog-bench --local`** on both `windows-latest` and `ubuntu-latest` (`.github/workflows/ci.yml`). GoogleTest 1.17.0 is fetched automatically and verified against its pinned SHA-256 checksum.
+Every push and PR to `main` runs **build, 48 GoogleTest cases, and `streamlog-bench --local`** on both `windows-latest` and `ubuntu-latest` (`.github/workflows/ci.yml`). GoogleTest 1.17.0 is fetched automatically and verified against its pinned SHA-256 checksum.
 
 | Suite | Count | What It Verifies |
 |---|---:|---|
 | `Crc32` | 2 | Known IEEE test vector & incremental/continued CRC calculation |
-| `Bytes` | 3 | Round-trip field types, big-endian layout, bounds checking |
+| `Bytes` | 4 | Round-trip field types, big-endian layout, bounds checking, leftover-data rejection |
+| `ConfigTest` | 4 | `config.example` matches the defaults, flags win over the file, bad values, errors name the line |
 | `FileTest` | 3 | EOF handling, atomic write with no leftover `.tmp`, missing file errors |
 | `RecordTest` | 3 | Exact 24B header layout, ordered reads, single-bit corruption detection |
 | `SegmentTest` | 3 | 20-digit naming, sparse index lookup for every offset, index recovery |
 | `PartitionTest` | 11 | Sequential offsets, fetch bounds, `max_bytes` progress, oversized reject, rolling, restart rebuild, **torn write cut at every single byte**, bad tail checksum, corrupt older segment refusal, concurrent readers & writers |
 | `OffsetStoreTest` | 3 | Key isolation, restart persistence, corrupt file rejection |
-| `BrokerTest` | 5 | Separate partition dirs, caller validation, topic/offset restart, periodic background flush, `.lock` exclusion |
-| `ServerTest` | 5 | Full TCP RPCs, recoverable errors keeping socket open, exact `1 MiB` payload round-trip, concurrent clients, clean shutdown disconnecting idle clients |
+| `BrokerTest` | 6 | Separate partition dirs, caller validation, topic/offset restart, periodic background flush, commits never past recovered data, `.lock` exclusion |
+| `ServerTest` | 9 | Full TCP RPCs, recoverable errors keeping socket open, exact `1 MiB` payload round-trip, concurrent clients, byte-by-byte frames, invalid lengths, malformed requests, abrupt disconnects, clean shutdown disconnecting idle clients |
 
 ---
 

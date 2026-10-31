@@ -52,6 +52,7 @@ private:
     using Topic = std::vector<std::unique_ptr<Partition>>;
 
     void load_topics();
+    void rewind_lost_offsets();
     Topic open_topic(const std::string& name, std::uint32_t partitions) const;
     void flush_loop();
     void flush_all();

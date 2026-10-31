@@ -1,6 +1,7 @@
 #pragma once
 
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -29,6 +30,10 @@ public:
 
     void commit(const OffsetKey& key, std::uint64_t offset);
     std::optional<std::uint64_t> committed(const OffsetKey& key) const;
+
+    // Moves every group that is past `end` of a partition back to `end`. Returns
+    // how many were moved.
+    std::size_t rewind_past(const std::string& topic, std::uint32_t partition, std::uint64_t end);
 
     // Does nothing if no offset was committed since the last flush.
     void flush();
