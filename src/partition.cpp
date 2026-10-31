@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <chrono>
-#include <iostream>
 #include <iterator>
 #include <stdexcept>
+
+#include "streamlog/log.hpp"
 
 namespace streamlog {
 namespace {
@@ -49,8 +50,8 @@ void Partition::load_segments() {
                 throw std::runtime_error("corrupt segment " + std::to_string(base_offset) +
                                          " in " + dir_.string());
             }
-            std::cerr << "recovery: removed " << invalid_bytes << " invalid bytes from the end of "
-                      << dir_.string() << "\n";
+            log(LogLevel::Warn, "recovery: removed " + std::to_string(invalid_bytes) +
+                                    " invalid bytes from the end of " + dir_.string());
             segment->truncate_tail();
         }
         segments_.push_back(std::move(segment));

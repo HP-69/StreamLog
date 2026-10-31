@@ -1,9 +1,10 @@
 #include "streamlog/broker.hpp"
 
 #include <algorithm>
-#include <iostream>
 #include <mutex>
 #include <stdexcept>
+
+#include "streamlog/log.hpp"
 
 namespace streamlog {
 namespace {
@@ -44,6 +45,7 @@ Broker::Broker(BrokerConfig config)
       lock_file_(lock_data_dir(config_.data_dir)),
       offsets_(config_.data_dir / kOffsetsFile) {
     load_topics();
+    rewind_lost_offsets();
     flusher_ = std::thread([this] { flush_loop(); });
 }
 
@@ -82,7 +84,7 @@ void Broker::flush_all() {
         try {
             flush();
         } catch (const std::exception& error) {
-            std::cerr << "flush failed: " << error.what() << "\n";
+            log(LogLevel::Error, std::string("flush failed: ") + error.what());
         }
     };
     for (Partition* partition : partitions) attempt([&] { partition->sync(); });
@@ -97,6 +99,21 @@ void Broker::load_topics() {
         std::uint32_t partitions = 0;
         while (fs::is_directory(entry.path() / std::to_string(partitions))) ++partitions;
         if (partitions > 0) topics_[name] = open_topic(name, partitions);
+    }
+}
+
+// A power failure can lose the newest records but keep a commit that covers
+// them. Left alone, that group would skip the records that reuse those offsets.
+void Broker::rewind_lost_offsets() {
+    for (const auto& [name, topic] : topics_) {
+        for (std::uint32_t i = 0; i < topic.size(); ++i) {
+            const std::uint64_t end = topic[i]->end_offset();
+            if (const std::size_t groups = offsets_.rewind_past(name, i, end); groups > 0) {
+                log(LogLevel::Warn, "recovery: moved " + std::to_string(groups) +
+                                        " consumer group(s) back to the end of " + name + "/" +
+                                        std::to_string(i) + " at offset " + std::to_string(end));
+            }
+        }
     }
 }
 

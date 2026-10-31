@@ -26,6 +26,11 @@ int last_error() { return ::WSAGetLastError(); }
 bool was_interrupted() { return false; }
 int poll_sockets(pollfd* fds, int count, int timeout_ms) { return ::WSAPoll(fds, count, timeout_ms); }
 
+bool set_blocking(SOCKET socket, bool blocking) {
+    u_long non_blocking = blocking ? 0 : 1;
+    return ::ioctlsocket(socket, FIONBIO, &non_blocking) == 0;
+}
+
 // Winsock has to be started once per process before the first socket call.
 void start_networking() {
     static const int result = [] {
@@ -40,6 +45,7 @@ void start_networking() {
 
 #include <arpa/inet.h>
 #include <cerrno>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -59,6 +65,11 @@ int last_error() { return errno; }
 bool was_interrupted() { return errno == EINTR; }
 int poll_sockets(pollfd* fds, int count, int timeout_ms) {
     return ::poll(fds, static_cast<nfds_t>(count), timeout_ms);
+}
+bool set_blocking(int socket, bool blocking) {
+    const int flags = ::fcntl(socket, F_GETFL);
+    if (flags < 0) return false;
+    return ::fcntl(socket, F_SETFL, blocking ? flags & ~O_NONBLOCK : flags | O_NONBLOCK) == 0;
 }
 void start_networking() {}
 }  // namespace
@@ -119,6 +130,9 @@ Socket Socket::listen(const std::string& ipv4_address, std::uint16_t port) {
         throw_last_error("bind " + ipv4_address + ":" + std::to_string(port));
     }
     if (::listen(native, SOMAXCONN) != 0) throw_last_error("listen");
+    // A client can vanish between poll() and accept(). A blocking accept() would
+    // then wait for the next client and ignore the timeout.
+    if (!set_blocking(native, false)) throw_last_error("make listener non-blocking");
     return socket;
 }
 
@@ -140,10 +154,13 @@ std::optional<Socket> Socket::accept(std::chrono::milliseconds timeout) {
     Socket client(static_cast<Handle>(
         ::accept(static_cast<NativeSocket>(handle_), nullptr, nullptr)));
     if (client.handle_ == kNoHandle) {
-        // Most likely out of file descriptors. Wait instead of spinning.
+        // The client is gone already, or the process is out of file descriptors.
+        // Wait instead of spinning.
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         return std::nullopt;
     }
+    // Windows and macOS copy the listener's non-blocking mode; Linux does not.
+    if (!set_blocking(static_cast<NativeSocket>(client.handle_), true)) return std::nullopt;
     enable(client.handle_, IPPROTO_TCP, TCP_NODELAY);
     return client;
 }

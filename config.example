@@ -1,0 +1,30 @@
+# StreamLog server configuration.
+#
+# The server needs no config file; the values below are the built-in defaults.
+# To change them, copy this file and pass it to the server:
+#
+#   streamlog-server --config streamlog.conf
+#
+# Every name also works as a command-line option (--port 9092), which wins over
+# the value in this file.
+
+# IPv4 address to listen on. There is no authentication or TLS, so think twice
+# before using 0.0.0.0.
+host = 127.0.0.1
+
+# TCP port. 0 lets the operating system pick a free one.
+port = 9092
+
+# Where topics and consumer offsets are stored. A relative path starts from the
+# directory the server is started in.
+data-dir = ./data
+
+# Start a new segment file once the current one would grow past this many bytes.
+max-segment-bytes = 10485760
+
+# How often written data is forced to disk, in milliseconds (at least 1). This is
+# also roughly how much recent data a power failure can lose.
+flush-interval-ms = 1000
+
+# debug, info, warn or error. Log lines go to stderr.
+log-level = info
