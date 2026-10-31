@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>StreamLog — Interactive Dynamic Workflow Presentation</title>
+<style>
+  :root {
+    --bg: #070b12;
+    --bg-2: #0b111c;
+    --card: rgba(16, 24, 38, 0.72);
+    --card-solid: #0f1724;
+    --surface: rgba(255, 255, 255, 0.04);
+    --border: rgba(148, 179, 214, 0.14);
+    --border-bright: rgba(88, 166, 255, 0.45);
+    --fg: #e8eef6;
+    --muted: #8ea3bc;
+    --blue: #58a6ff;
+    --cyan: #56d4dd;
+    --green: #3fb950;
+    --amber: #f0a848;
+    --purple: #bc8cff;
+    --red: #f85149;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--fg); font-family: var(--font); overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+
+  /* Ambient animated backdrop */
+  #bgCanvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: 0.65; }
+  .orb { position: fixed; border-radius: 50%; filter: blur(95px); pointer-events: none; z-index: 0; opacity: 0.24; animation: floatOrb 18s ease-in-out infinite alternate; }
+  .orb-1 { width: 520px; height: 520px; background: #1f6feb; top: -160px; left: -120px; }
+  .orb-2 { width: 460px; height: 460px; background: #238636; bottom: -140px; right: -100px; animation-delay: -6s; }
+  .orb-3 { width: 360px; height: 360px; background: #8957e5; top: 42%; left: 54%; animation-delay: -11s; opacity: 0.14; }
+  @keyframes floatOrb {
+    from { transform: translate(0, 0) scale(1); }
+    to { transform: translate(45px, -35px) scale(1.1); }
+  }
+
+  /* Layout Shell */
+  .app { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 18px 20px 32px; min-height: 100vh; display: flex; flex-direction: column; gap: 16px; }
+
+  /* Glass Deck Header */
+  .deck-header {
+    background: var(--card); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 18px; padding: 14px 18px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.06);
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .header-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #1f6feb, #3fb950); color: #fff; font: 800 14px var(--mono);
+    box-shadow: 0 0 24px rgba(88, 166, 255, 0.45); animation: pulseLogo 2.8s ease-in-out infinite;
+  }
+  @keyframes pulseLogo {
+    0%, 100% { box-shadow: 0 0 18px rgba(88,166,255,0.38); }
+    50% { box-shadow: 0 0 32px rgba(63,185,80,0.55); }
+  }
+  .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; }
+  .brand p { font-size: 12px; color: var(--muted); }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .btn {
+    background: var(--surface); border: 1px solid var(--border); color: var(--fg);
+    padding: 7px 12px; border-radius: 9px; font: 600 12px var(--font); cursor: pointer;
+    transition: all 0.18s ease; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { background: rgba(255,255,255,0.08); border-color: var(--border-bright); transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+  .btn-primary { background: linear-gradient(135deg, #1f6feb, #388bfd); border-color: transparent; color: #fff; box-shadow: 0 4px 18px rgba(31,111,235,0.38); }
+  .btn-primary:hover { filter: brightness(1.1); }
+  .btn-green { border-color: rgba(63,185,80,0.5); color: #7ee787; }
+  .btn-amber { border-color: rgba(240,168,72,0.5); color: #ffd089; }
+  .btn-red { border-color: rgba(248,81,73,0.5); color: #ff8e88; }
+  .counter { font: 600 12px var(--mono); color: var(--muted); padding: 0 6px; font-variant-numeric: tabular-nums; }
+
+  .progress-track { width: 100%; height: 3px; border-radius: 999px; background: rgba(255,255,255,0.06); overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--green), var(--purple)); transition: width 0.45s cubic-bezier(.22,.61,.36,1); box-shadow: 0 0 12px var(--blue); }
+
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: 0 0 auto; padding: 7px 12px; border-radius: 9px; font: 600 12px var(--font);
+    border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer;
+    transition: all 0.2s ease; white-space: nowrap;
+  }
+  .tab:hover { color: var(--fg); border-color: rgba(255,255,255,0.22); }
+  .tab.active {
+    background: linear-gradient(135deg, rgba(88,166,255,0.22), rgba(63,185,80,0.16));
+    border-color: var(--border-bright); color: #fff; box-shadow: 0 0 18px rgba(88,166,255,0.22);
+  }
+
+  /* Stage */
+  #stage { flex: 1; display: flex; flex-direction: column; gap: 16px; }
+  .slide-enter { animation: slideIn 0.42s cubic-bezier(.22,.61,.36,1) both; }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(16px) scale(0.985); filter: blur(4px); }
+    to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+  }
+  .pop { animation: popIn 0.34s cubic-bezier(.22,.61,.36,1) both; }
+  @keyframes popIn {
+    0% { opacity: 0; transform: scale(0.82) translateY(8px); }
+    70% { transform: scale(1.03); }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+  }
+
+  /* Cards & Grids */
+  .card {
+    background: var(--card); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.05);
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
+  .grid-arch { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr); gap: 16px; }
+  @media (max-width: 900px) { .grid-arch, .grid-3, .grid-4 { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 640px) { .grid-arch, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; } }
+
+  /* Hero Slide */
+  .hero-box {
+    text-align: center; padding: 54px 28px; position: relative; overflow: hidden;
+    background: linear-gradient(155deg, rgba(16,28,48,0.82), rgba(10,16,26,0.9));
+  }
+  .hero-pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 999px;
+    background: rgba(63,185,80,0.12); border: 1px solid rgba(63,185,80,0.35); color: #7ee787;
+    font: 700 11px var(--mono); letter-spacing: 0.7px; margin-bottom: 18px;
+  }
+  .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); animation: blink 1.6s ease-in-out infinite; }
+  @keyframes blink { 0%,100% { opacity: 0.4; } 50% { opacity: 1; } }
+  .hero-title {
+    font-size: clamp(42px, 7vw, 76px); font-weight: 900; letter-spacing: -2px; line-height: 1.02;
+    background: linear-gradient(95deg, #ffffff 0%, #9fd0ff 48%, #7ee787 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent; margin-bottom: 14px;
+  }
+  .hero-sub { font-size: clamp(15px, 2vw, 19px); color: var(--muted); max-width: 680px; margin: 0 auto 28px; line-height: 1.55; }
+  .kpi-row { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; max-width: 820px; margin: 0 auto 28px; }
+  @media (max-width: 640px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: rgba(255,255,255,0.035); border: 1px solid var(--border); border-radius: 14px; padding: 14px;
+    transition: transform 0.2s ease, border-color 0.2s ease;
+  }
+  .kpi:hover { transform: translateY(-3px); border-color: var(--border-bright); }
+  .kpi-val { font: 800 22px var(--mono); }
+  .kpi-lbl { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  /* Inputs */
+  .input {
+    background: rgba(6,10,18,0.75); border: 1px solid var(--border); color: var(--fg);
+    padding: 7px 11px; border-radius: 8px; font: 500 12.5px var(--mono); outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(88,166,255,0.18); }
+
+  /* Animated Pipeline Track */
+  .track {
+    position: relative; height: 52px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; overflow: hidden; border-radius: 12px; background: rgba(6,10,18,0.65); border: 1px solid var(--border);
+  }
+  .track-line { position: absolute; left: 28px; right: 28px; top: 50%; height: 2px; background: linear-gradient(90deg, rgba(88,166,255,0.35), rgba(63,185,80,0.35), rgba(188,140,255,0.35)); transform: translateY(-50%); }
+  .track-node { position: relative; z-index: 2; background: var(--card-solid); border: 1px solid var(--border); padding: 5px 10px; border-radius: 8px; font: 700 11px var(--mono); }
+  .packet {
+    position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; z-index: 3;
+    transform: translateY(-50%); pointer-events: none;
+    animation: shootPacket 1.15s cubic-bezier(.35,0,.2,1) forwards;
+  }
+  @keyframes shootPacket {
+    0% { left: 2%; opacity: 0; transform: translateY(-50%) scale(0.6); }
+    12% { opacity: 1; transform: translateY(-50%) scale(1.1); }
+    88% { opacity: 1; transform: translateY(-50%) scale(1); }
+    100% { left: 95%; opacity: 0; transform: translateY(-50%) scale(0.6); }
+  }
+
+  /* Architecture Nodes */
+  .arch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 10px; }
+  .arch-node {
+    text-align: left; background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; cursor: pointer; color: var(--fg);
+    transition: all 0.2s ease; display: flex; flex-direction: column; gap: 4px;
+  }
+  .arch-node:hover { transform: translateY(-3px); border-color: rgba(88,166,255,0.5); }
+  .arch-node.active {
+    background: linear-gradient(145deg, rgba(88,166,255,0.18), rgba(63,185,80,0.08));
+    border-color: var(--blue); box-shadow: 0 0 22px rgba(88,166,255,0.22);
+  }
+  .arch-node.dim { opacity: 0.34; }
+  .layer-tag { font: 700 10px var(--mono); text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); }
+  .node-name { font: 700 13px var(--font); }
+  .node-file { font: 400 10.5px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Segment Pills */
+  .seg-box { border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: rgba(6,10,18,0.55); transition: border-color 0.25s ease; }
+  .seg-box.active { border-color: var(--blue); box-shadow: 0 0 24px rgba(88,166,255,0.12); }
+  .rec-chip { padding: 7px 10px; border-radius: 9px; background: var(--card-solid); border: 1px solid var(--border); font: 500 11px var(--mono); min-width: 108px; }
+  .rec-chip.indexed { border-color: rgba(63,185,80,0.65); box-shadow: 0 0 12px rgba(63,185,80,0.15); }
+  .badge { font: 700 10.5px var(--mono); padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); display: inline-block; }
+
+  /* Byte Spans */
+  .byte { padding: 5px 7px; border-radius: 6px; font: 700 11.5px var(--mono); border: 1px solid; background: rgba(6,10,18,0.6); transition: transform 0.14s ease; }
+  .byte:hover { transform: scale(1.16); z-index: 2; }
+
+  /* Log console */
+  .log-box { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font: 500 11.5px var(--mono); }
+  .log-row { padding: 6px 9px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); }
+
+  /* Footer */
+  .deck-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); padding: 0 4px; }
+  kbd { font: 600 11px var(--mono); padding: 2px 6px; border-radius: 5px; background: var(--card-solid); border: 1px solid var(--border); color: var(--fg); }
+  h2.section-h { font-size: 17px; font-weight: 700; margin-bottom: 3px; }
+  .subtext { font-size: 12.5px; color: var(--muted); }
+  code { font-family: var(--mono); font-size: 0.92em; color: #a5d6ff; }
+</style>
+</head>
+<body>
+<canvas id="bgCanvas"></canvas>
+<div class="orb orb-1"></div>
+<div class="orb orb-2"></div>
+<div class="orb orb-3"></div>
+
+<div class="app">
+  <header class="deck-header">
+    <div class="header-top">
+      <div class="brand">
+        <div class="logo">SL</div>
+        <div>
+          <h1>StreamLog — Dynamic Workflow Presentation</h1>
+          <p>Single-node persistent C++23 event streaming broker · Interactive live simulations</p>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="btn" id="prevBtn">← Prev</button>
+        <span class="counter" id="counter">1 / 8</span>
+        <button class="btn" id="nextBtn">Next →</button>
+        <button class="btn btn-primary" id="tourBtn">▶ Auto Tour</button>
+        <button class="btn" id="fsBtn" title="Fullscreen">⛶</button>
+      </div>
+    </div>
+    <div class="progress-track"><div class="progress-fill" id="progress" style="width:12.5%"></div></div>
+    <nav class="tabs" id="tabs"></nav>
+  </header>
+
+  <main id="stage"></main>
+
+  <footer class="deck-footer">
+    <span>Controls: <kbd>←</kbd> <kbd>→</kbd> navigate · <kbd>Space</kbd> auto tour · <kbd>F</kbd> fullscreen</span>
+    <span style="font-family:var(--mono)">Zero runtime deps · Windows 10/11 &amp; POSIX · 38 GoogleTest cases</span>
+  </footer>
+</div>
+
+<script>
+// ─── Ambient Particle Network Background ──────────────────────────────────────
+(() => {
+  const cv = document.getElementById('bgCanvas');
+  const ctx = cv.getContext('2d');
+  let W, H, pts = [];
+  function resize() {
+    W = cv.width = window.innerWidth;
+    H = cv.height = window.innerHeight;
+    const count = Math.min(58, Math.floor((W * H) / 26000));
+    pts = Array.from({ length: count }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.35,
+      r: Math.random() * 1.8 + 0.8
+    }));
+  }
+  function tick() {
+    ctx.clearRect(0, 0, W, H);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < 0 || p.x > W) p.vx *= -1;
+      if (p.y < 0 || p.y > H) p.vy *= -1;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(130,185,255,0.45)'; ctx.fill();
+      for (let j = i + 1; j < pts.length; j++) {
+        const q = pts[j];
+        const d = Math.hypot(p.x - q.x, p.y - q.y);
+        if (d < 135) {
+          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y);
+          ctx.strokeStyle = `rgba(88,166,255,${(1 - d / 135) * 0.14})`;
+          ctx.lineWidth = 0.8; ctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+  window.addEventListener('resize', resize);
+  resize(); tick();
+})();
+
+// ─── Real IEEE 802.3 CRC-32 (exact match to src/crc32.cpp) ────────────────────
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let b = 0; b < 256; b++) {
+    let c = b;
+    for (let i = 0; i < 8; i++) c = (c & 1) ? ((c >>> 1) ^ 0xEDB88320) : (c >>> 1);
+    t[b] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes, init = 0) {
+  let c = (init ^ 0xFFFFFFFF) >>> 0;
+  for (let i = 0; i < bytes.length; i++) c = ((c >>> 8) ^ CRC_TABLE[(c ^ bytes[i]) & 0xFF]) >>> 0;
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+const enc = new TextEncoder();
+const beU16 = v => [(v >>> 8) & 255, v & 255];
+const beU32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+const beU64 = v => { const b = BigInt(v), o = []; for (let s = 56n; s >= 0n; s -= 8n) o.push(Number((b >> s) & 255n)); return o; };
+const hex = (n, w = 8) => (n >>> 0).toString(16).toUpperCase().padStart(w, '0');
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+// ─── Slides Engine ────────────────────────────────────────────────────────────
+const SLIDES = [
+  { id: 'hero',      label: '0. Overview' },
+  { id: 'arch',      label: '1. Architecture' },
+  { id: 'produce',   label: '2. Produce & Roll' },
+  { id: 'consume',   label: '3. Consumer Groups' },
+  { id: 'lookup',    label: '4. Sparse Index' },
+  { id: 'recovery',  label: '5. Crash Recovery' },
+  { id: 'turnstile', label: '6. Turnstile Lab' },
+  { id: 'wire',      label: '7. Binary & CRC Lab' },
+];
+let current = 0, tourTimer = null, cleanups = [];
+const onClean = fn => cleanups.push(fn);
+const flushClean = () => { cleanups.forEach(f => { try { f(); } catch(_){} }); cleanups = []; };
+
+function renderChrome() {
+  const tabs = document.getElementById('tabs');
+  tabs.innerHTML = SLIDES.map((s, i) => `<button class="tab ${i === current ? 'active' : ''}" data-i="${i}">${s.label}</button>`).join('');
+  tabs.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(Number(b.dataset.i))));
+  document.getElementById('counter').textContent = `${current + 1} / ${SLIDES.length}`;
+  document.getElementById('progress').style.width = `${((current + 1) / SLIDES.length) * 100}%`;
+  document.getElementById('tourBtn').textContent = tourTimer ? '⏸ Pause Tour' : '▶ Auto Tour';
+}
+
+function go(i) {
+  flushClean();
+  current = (i + SLIDES.length) % SLIDES.length;
+  renderChrome();
+  const stage = document.getElementById('stage');
+  const map = { hero: sHero, arch: sArch, produce: sProduce, consume: sConsume, lookup: sLookup, recovery: sRecovery, turnstile: sTurnstile, wire: sWire };
+  map[SLIDES[current].id](stage);
+}
+
+document.getElementById('prevBtn').onclick = () => go(current - 1);
+document.getElementById('nextBtn').onclick = () => go(current + 1);
+document.getElementById('tourBtn').onclick = () => {
+  if (tourTimer) { clearInterval(tourTimer); tourTimer = null; }
+  else tourTimer = setInterval(() => go(current + 1), 7000);
+  renderChrome();
+};
+document.getElementById('fsBtn').onclick = () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.();
+};
+window.addEventListener('keydown', e => {
+  if (['INPUT','TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.key === 'ArrowRight') go(current + 1);
+  else if (e.key === 'ArrowLeft') go(current - 1);
+  else if (e.key === ' ') { e.preventDefault(); document.getElementById('tourBtn').click(); }
+  else if (e.key === 'f' || e.key === 'F') document.getElementById('fsBtn').click();
+});
+
+// ─── 0. HERO OVERVIEW ─────────────────────────────────────────────────────────
+function sHero(stage) {
+  stage.innerHTML = `
+    <section class="card hero-box slide-enter">
+      <div class="hero-pill"><span class="dot-live"></span>SINGLE-NODE MINI-KAFKA · C++23</div>
+      <h2 class="hero-title">StreamLog</h2>
+      <p class="hero-sub">A small, persistent, crash-recoverable event streaming broker written directly on Win32, POSIX, TCP sockets, and <code>std::thread</code> — with zero runtime dependencies.</p>
+      <div class="kpi-row">
+        <div class="kpi"><div class="kpi-val" style="color:var(--blue)" data-target="32480" data-fmt="k">0</div><div class="kpi-lbl">Produce msgs/sec</div></div>
+        <div class="kpi"><div class="kpi-val" style="color:var(--green)" data-target="1300979" data-fmt="m">0</div><div class="kpi-lbl">Consume msgs/sec</div></div>
+        <div class="kpi"><div class="kpi-val" style="color:var(--purple)" data-target="49.5" data-fmt="us">0</div><div class="kpi-lbl">p99 Produce Latency</div></div>
+        <div class="kpi"><div class="kpi-val" style="color:var(--amber)" data-target="38" data-fmt="int">0</div><div class="kpi-lbl">GoogleTest Cases</div></div>
+      </div>
+      <div class="track" style="max-width:820px;margin:0 auto 28px">
+        <div class="track-line"></div>
+        <div id="heroPkts" style="position:absolute;inset:0;pointer-events:none"></div>
+        ${['Producer','TCP :9092','Broker','Turnstile','Segment .log','Consumer'].map(l => `<span class="track-node">${l}</span>`).join('')}
+      </div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px">
+        <button class="btn btn-primary" id="startBtn" style="padding:10px 22px;font-size:13.5px">Explore Live Workflows →</button>
+        <button class="btn" id="jumpProd" style="padding:10px 18px;font-size:13.5px">Try Produce Simulator</button>
+      </div>
+    </section>
+    <div class="grid-3 slide-enter">
+      <div class="card"><div class="layer-tag" style="color:var(--blue)">Atomic &amp; Durable</div><h3 style="margin:6px 0">CRC-32 + Atomic Snapshots</h3><p class="subtext">Every record hashes header + payload via continuous CRC-32; <code>offsets.dat</code> swaps via <code>.tmp → sync → rename</code>.</p></div>
+      <div class="card"><div class="layer-tag" style="color:var(--green)">Fair Concurrency</div><h3 style="margin:6px 0">Turnstile Shared Mutex</h3><p class="subtext">Prevents Linux writer starvation (117 s → instant) while keeping concurrent <code>pread/OVERLAPPED</code> reads parallel.</p></div>
+      <div class="card"><div class="layer-tag" style="color:var(--amber)">Zero Bloat</div><h3 style="margin:6px 0">Pure OS Primitives</h3><p class="subtext">All OS calls live inside <code>file_windows.cpp</code>, <code>file_posix.cpp</code>, and <code>socket.cpp</code> — nothing external to install.</p></div>
+    </div>
+  `;
+  stage.querySelector('#startBtn').onclick = () => go(1);
+  stage.querySelector('#jumpProd').onclick = () => go(2);
+
+  // Animated KPI counters
+  stage.querySelectorAll('.kpi-val').forEach(el => {
+    const target = Number(el.dataset.target), fmt = el.dataset.fmt;
+    const t0 = performance.now();
+    const run = now => {
+      const p = Math.min(1, (now - t0) / 950);
+      const ease = 1 - Math.pow(1 - p, 3);
+      const v = target * ease;
+      el.textContent = fmt === 'k' ? `${(v/1000).toFixed(1)}k` : fmt === 'm' ? `${(v/1e6).toFixed(2)}M` : fmt === 'us' ? `${v.toFixed(1)} µs` : Math.round(v);
+      if (p < 1) requestAnimationFrame(run);
+    };
+    requestAnimationFrame(run);
+  });
+
+  // Live glowing packets
+  const layer = stage.querySelector('#heroPkts');
+  const cols = ['#58a6ff', '#3fb950', '#bc8cff', '#f0a848'];
+  let n = 0;
+  const t = setInterval(() => {
+    const p = document.createElement('span');
+    p.className = 'packet';
+    const c = cols[n++ % cols.length];
+    p.style.background = c; p.style.boxShadow = `0 0 14px ${c}`;
+    layer.appendChild(p);
+    setTimeout(() => p.remove(), 1200);
+  }, 520);
+  onClean(() => clearInterval(t));
+}
+
+// ─── 1. ARCHITECTURE ──────────────────────────────────────────────────────────
+const NODES = [
+  { id:'cli', name:'Client / CLI', file:'cli/client.cpp', layer:'Clients', lock:'1 Client per thread', desc:'Blocking TCP RPC library powering streamlog-cli and streamlog-bench.', nb:['socket','protocol'] },
+  { id:'socket', name:'Socket', file:'src/socket.cpp', layer:'Networking', lock:'Per-connection owner', desc:'Winsock2 (SO_EXCLUSIVEADDRUSE, CancelIoEx) & BSD sockets (SO_REUSEADDR, MSG_NOSIGNAL) with TCP_NODELAY.', nb:['cli','protocol','server'] },
+  { id:'protocol', name:'Protocol', file:'src/protocol.cpp', layer:'Networking', lock:'Stateless', desc:'Big-endian [4B len][1B type][payload] framing. Validates 1 ≤ length ≤ 2 MiB before allocating.', nb:['socket','server'] },
+  { id:'server', name:'Server', file:'src/server.cpp', layer:'Networking', lock:'accept_thread_ owns list', desc:'100 ms poll accept loop, 1 thread per client; recoverable errors leave socket open.', nb:['protocol','broker','offsets'] },
+  { id:'broker', name:'Broker Core', file:'src/broker.cpp', layer:'Core', lock:'topics_mutex_ + .lock', desc:'Zero networking code. Atomic .new-topic staging, max 256 partitions, topic name validation.', nb:['server','partition','offsets','flusher'] },
+  { id:'offsets', name:'OffsetStore', file:'src/offset_store.cpp', layer:'Core', lock:'flush_mutex_ → mutex_', desc:'Snapshot copy under mutex_, released before atomic .tmp write + sync + rename with CRC-32.', nb:['broker','flusher','file'] },
+  { id:'flusher', name:'Flusher Thread', file:'src/broker.cpp', layer:'Worker', lock:'stop_mutex_ + condvar', desc:'Wakes every 1000 ms (or shutdown). Per-partition try/catch keeps one failure from blocking others.', nb:['broker','partition','offsets'] },
+  { id:'partition', name:'Partition', file:'src/partition.cpp', layer:'Storage', lock:'turnstile_ → shared_mutex', desc:'Fair writes, parallel reads, shared-lock sync(), segment roll @ 10 MiB, startup recovery.', nb:['broker','flusher','segment','file'] },
+  { id:'segment', name:'Segment', file:'src/segment.cpp', layer:'Storage', lock:'Guarded by Partition', desc:'{:020}.log append-only file + sparse index every 100 records. Mutates state only after write succeeds.', nb:['partition','record','file'] },
+  { id:'record', name:'RecordReader', file:'src/record.cpp', layer:'Storage', lock:'64 KiB chunk buffer', desc:'24 B BE header + continuous zero-copy CRC-32 over header and payload (max 1 MiB).', nb:['segment','file'] },
+  { id:'file', name:'File OS Layer', file:'file_windows/posix.cpp', layer:'OS Layer', lock:'Positional I/O', desc:'Win32 OVERLAPPED / FlushFileBuffers vs POSIX pread/pwrite / fsync. Exclusive .lock auto-released.', nb:['partition','segment','record','offsets'] },
+];
+
+function sArch(stage) {
+  stage.innerHTML = `
+    <div class="grid-arch slide-enter">
+      <div class="card" style="display:flex;flex-direction:column;gap:14px">
+        <div><h2 class="section-h">Interactive Layered Architecture</h2><p class="subtext">Click any module to inspect its lock strategy, source file, and live connections</p></div>
+        <div class="arch-grid" id="ag">${NODES.map(n => `
+          <button class="arch-node" data-id="${n.id}">
+            <span class="layer-tag">${n.layer}</span>
+            <span class="node-name">${n.name}</span>
+            <span class="node-file">${n.file}</span>
+          </button>`).join('')}
+        </div>
+        <div class="track">
+          <div class="track-line"></div>
+          <div id="archPkts" style="position:absolute;inset:0;pointer-events:none"></div>
+          ${['CLI','Socket','Server','Broker','Partition','Segment','Disk'].map(x => `<span class="track-node">${x}</span>`).join('')}
+        </div>
+      </div>
+      <aside class="card" id="ai" style="display:flex;flex-direction:column;justify-content:space-between;gap:14px"></aside>
+    </div>
+  `;
+  const ag = stage.querySelector('#ag'), ai = stage.querySelector('#ai');
+  function select(id) {
+    const n = NODES.find(x => x.id === id);
+    ag.querySelectorAll('.arch-node').forEach(el => {
+      const nid = el.dataset.id;
+      el.classList.toggle('active', nid === id);
+      el.classList.toggle('dim', nid !== id && !n.nb.includes(nid));
+    });
+    ai.innerHTML = `
+      <div class="pop" style="display:flex;flex-direction:column;gap:12px">
+        <div><span class="layer-tag" style="color:var(--blue)">${n.layer} Layer</span><h3 style="font-size:21px;margin:2px 0">${n.name}</h3><code>${n.file}</code></div>
+        <p style="font-size:13.5px;line-height:1.6;color:#d6e2f0">${n.desc}</p>
+        <div style="background:rgba(6,10,18,0.65);border:1px solid var(--border);border-radius:10px;padding:10px">
+          <div class="layer-tag" style="margin-bottom:4px">Lock / Concurrency</div>
+          <div style="font:600 12px var(--mono);color:#7ee787">${n.lock}</div>
+        </div>
+        <div>
+          <div class="layer-tag" style="margin-bottom:6px">Connected Modules</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">${n.nb.map(k => `<button class="btn" data-j="${k}" style="padding:4px 9px;font-size:11px">${NODES.find(x=>x.id===k).name}</button>`).join('')}</div>
+        </div>
+      </div>
+      <div class="grid-2" style="padding-top:12px;border-top:1px solid var(--border)">
+        <div style="background:var(--surface);padding:9px;border-radius:9px"><div class="layer-tag">Max Payload</div><div style="font:700 14px var(--mono)">1 MiB</div></div>
+        <div style="background:var(--surface);padding:9px;border-radius:9px"><div class="layer-tag">Segment Roll</div><div style="font:700 14px var(--mono)">10 MiB</div></div>
+      </div>
+    `;
+    ai.querySelectorAll('[data-j]').forEach(b => b.onclick = () => select(b.dataset.j));
+  }
+  ag.querySelectorAll('.arch-node').forEach(el => el.onclick = () => select(el.dataset.id));
+  select('partition');
+
+  const layer = stage.querySelector('#archPkts');
+  const cols = ['#58a6ff','#3fb950','#f0a848'];
+  let k = 0;
+  const t = setInterval(() => {
+    const p = document.createElement('span'); p.className = 'packet';
+    const c = cols[k++ % cols.length]; p.style.background = c; p.style.boxShadow = `0 0 12px ${c}`;
+    layer.appendChild(p); setTimeout(() => p.remove(), 1200);
+  }, 640);
+  onClean(() => clearInterval(t));
+}
+
+// ─── 2. PRODUCE & SEGMENT ROLL ────────────────────────────────────────────────
+const evNames = ['order created','order paid','inventory locked','label printed','order shipped','in transit','delivered'];
+let pState = { next: 0, rollAt: 4, segs: [{ base: 0, recs: [], synced: true }], dirty: false, log: [] };
+
+function sProduce(stage) {
+  let autoT = null;
+  stage.innerHTML = `
+    <div class="slide-enter" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+          <input class="input" id="pm" value="order created" style="width:175px" />
+          <button class="btn btn-primary" id="p1">+ Produce</button>
+          <button class="btn" id="p5">Burst ×5</button>
+          <button class="btn" id="pa">Auto Stream</button>
+          <button class="btn btn-amber" id="pf">⟳ Flush Now</button>
+          <button class="btn" id="pr">Reset</button>
+        </div>
+        <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px">
+          Roll @ <input type="range" id="proll" min="3" max="8" value="${pState.rollAt}" style="accent-color:var(--blue)" />
+          <span id="prollV" style="font:700 12px var(--mono);color:var(--fg)">${pState.rollAt} msgs</span>
+        </label>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px">
+          <strong>Live Produce Pipeline</strong>
+          <span class="badge" id="pDirty"></span>
+        </div>
+        <div class="track">
+          <div class="track-line"></div>
+          <div id="pPkts" style="position:absolute;inset:0;pointer-events:none"></div>
+          ${['Producer','TCP Frame','Turnstile','Partition','CRC-32','Active .log'].map(l => `<span class="track-node">${l}</span>`).join('')}
+        </div>
+      </div>
+      <div class="grid-arch">
+        <div class="card" style="display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;justify-content:space-between"><strong style="font-size:14px">Segments (<code>data/orders/0/</code>)</strong><span id="pStat" style="font:600 12px var(--mono);color:var(--muted)"></span></div>
+          <div id="pSegs" style="display:flex;flex-direction:column;gap:10px"></div>
+        </div>
+        <div class="card"><strong style="font-size:14px;display:block;margin-bottom:8px">Trace (Live CRC-32)</strong><div class="log-box" id="pLog"></div></div>
+      </div>
+    </div>
+  `;
+  const pktLayer = stage.querySelector('#pPkts');
+  const fire = c => {
+    const p = document.createElement('span'); p.className = 'packet'; p.style.background = c; p.style.boxShadow = `0 0 12px ${c}`;
+    pktLayer.appendChild(p); setTimeout(() => p.remove(), 1200);
+  };
+  function draw() {
+    const d = stage.querySelector('#pDirty');
+    d.textContent = pState.dirty ? 'dirty_ = true (page cache)' : 'clean (synced to disk)';
+    d.style.color = pState.dirty ? '#ffd089' : '#7ee787';
+    d.style.borderColor = pState.dirty ? 'rgba(240,168,72,0.5)' : 'rgba(63,185,80,0.5)';
+    stage.querySelector('#pStat').textContent = `${pState.segs.length} seg(s) · end_offset=${pState.next}`;
+    stage.querySelector('#pSegs').innerHTML = pState.segs.map((s, idx) => {
+      const last = idx === pState.segs.length - 1;
+      return `<div class="seg-box ${last ? 'active' : ''}">
+        <div style="display:flex;justify-content:space-between;font:600 12px var(--mono);margin-bottom:8px">
+          <span>${String(s.base).padStart(20,'0')}.log</span>
+          <span style="color:${s.synced ? '#7ee787' : '#ffd089'}">${last ? 'ACTIVE' : 'CLOSED'} · ${s.synced ? 'synced' : 'page cache'}</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:7px">${s.recs.map(r => `
+          <div class="rec-chip pop ${r.idx ? 'indexed' : ''}">
+            <div style="font-weight:700">#${r.off} ${r.idx ? '<span style="color:var(--green)">★</span>' : ''}</div>
+            <div style="color:var(--muted);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.msg)}</div>
+            <div style="color:#ffd089;font-size:10px">0x${r.crc}</div>
+          </div>`).join('') || '<span class="subtext">(empty)</span>'}
+        </div>
+      </div>`;
+    }).join('');
+    stage.querySelector('#pLog').innerHTML = pState.log.map(l => `<div class="log-row" style="color:${l.c}">${esc(l.t)}</div>`).join('');
+  }
+  function produce(msg) {
+    const off = pState.next, bytes = enc.encode(msg), sum = crc32(bytes, crc32([...beU64(off), ...beU32(bytes.length), ...beU64(Date.now())]));
+    let act = pState.segs[pState.segs.length - 1];
+    if (act.recs.length >= pState.rollAt) {
+      act.synced = true;
+      act = { base: off, recs: [], synced: false };
+      pState.segs.push(act);
+      pState.log.unshift({ t: `ROLL → synced old seg, created ${String(off).padStart(20,'0')}.log`, c: '#ffd089' });
+    }
+    act.recs.push({ off, msg, crc: hex(sum), idx: (off - act.base) % 2 === 0 });
+    act.synced = false; pState.next++; pState.dirty = true;
+    pState.log.unshift({ t: `PRODUCE #${off} crc=0x${hex(sum)} "${msg}"`, c: '#e8eef6' });
+    if (pState.log.length > 25) pState.log.pop();
+    fire('#58a6ff'); draw();
+  }
+  stage.querySelector('#p1').onclick = () => {
+    produce(stage.querySelector('#pm').value.trim() || 'event');
+    stage.querySelector('#pm').value = evNames[pState.next % evNames.length];
+  };
+  stage.querySelector('#p5').onclick = () => { let i = 0; const t = setInterval(() => { if (i++ >= 5) clearInterval(t); else produce(evNames[pState.next % evNames.length]); }, 180); };
+  stage.querySelector('#pa').onclick = e => {
+    if (autoT) { clearInterval(autoT); autoT = null; e.target.textContent = 'Auto Stream'; }
+    else { e.target.textContent = '⏸ Stop'; autoT = setInterval(() => produce(evNames[pState.next % evNames.length]), 880); }
+  };
+  stage.querySelector('#pf').onclick = () => { pState.segs.forEach(s => s.synced = true); pState.dirty = false; pState.log.unshift({ t: 'FLUSH → fsync/FlushFileBuffers OK', c: '#7ee787' }); fire('#f0a848'); draw(); };
+  stage.querySelector('#pr').onclick = () => { pState = { next: 0, rollAt: Number(stage.querySelector('#proll').value), segs: [{ base: 0, recs: [], synced: true }], dirty: false, log: [] }; draw(); };
+  stage.querySelector('#proll').oninput = e => { pState.rollAt = Number(e.target.value); stage.querySelector('#prollV').textContent = `${pState.rollAt} msgs`; };
+  if (pState.next === 0) { produce('order created'); produce('order paid'); produce('label printed'); } else draw();
+  onClean(() => { if (autoT) clearInterval(autoT); });
+}
+
+// ─── 3. CONSUMER GROUPS ───────────────────────────────────────────────────────
+function sConsume(stage) {
+  const msgs = ['order created','order paid','stock locked','label printed','shipped','in transit','out for delivery','delivered'];
+  let st = { groups: { billing: { c: 0, p: null, out: [] }, analytics: { c: 0, p: null, out: [] } }, log: [] };
+  stage.innerHTML = `
+    <div class="slide-enter" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div><h2 class="section-h">Immutable Log &amp; At-Least-Once Consumer Groups</h2><p class="subtext">Click <strong>FETCH</strong> then <strong>Crash &amp; Restart</strong> before committing to see replay in action.</p></div>
+          <button class="btn" id="cr">Reset</button>
+        </div>
+        <div id="cl" style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px"></div>
+      </div>
+      <div class="grid-2" id="cg"></div>
+      <div class="card"><strong style="font-size:13px;display:block;margin-bottom:6px">OffsetStore Activity</strong><div class="log-box" id="ct"></div></div>
+    </div>
+  `;
+  function draw() {
+    stage.querySelector('#cl').innerHTML = msgs.map((m, i) => `
+      <div style="flex:0 0 120px;padding:10px;border-radius:10px;background:rgba(6,10,18,0.65);border:1px solid ${(st.groups.billing.c===i||st.groups.analytics.c===i)?'var(--blue)':'var(--border)'};font:600 11.5px var(--mono)">
+        <div style="display:flex;justify-content:space-between"><span>#${i}</span><span style="display:flex;gap:4px">
+          ${st.groups.billing.c===i?'<span style="width:8px;height:8px;border-radius:50%;background:var(--blue);box-shadow:0 0 8px var(--blue)"></span>':''}
+          ${st.groups.analytics.c===i?'<span style="width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)"></span>':''}
+        </span></div>
+        <div style="color:var(--muted);font-weight:400;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m)}</div>
+      </div>`).join('');
+    stage.querySelector('#cg').innerHTML = Object.entries(st.groups).map(([name, g]) => `
+      <div class="card" style="display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div><strong style="font-family:var(--mono);color:${name==='billing'?'var(--blue)':'var(--green)'}">● group: ${name}</strong><div class="subtext" style="font-family:var(--mono)">committed = ${g.c} / ${msgs.length}</div></div>
+          ${g.p!==null?'<span class="badge" style="color:#ffd089;border-color:rgba(240,168,72,0.5)">uncommitted</span>':''}
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:7px">
+          <button class="btn btn-primary" data-a="f" data-g="${name}">1. FETCH (max 2)</button>
+          <button class="btn btn-green" data-a="c" data-g="${name}" ${g.p===null?'disabled':''}>2. COMMIT_OFFSET</button>
+          <button class="btn btn-red" data-a="x" data-g="${name}">⚡ Crash</button>
+        </div>
+        <div class="log-box" style="min-height:80px;max-height:130px">${g.out.slice(-5).map(o=>`<div class="log-row">${esc(o)}</div>`).join('')||'<span class="subtext">No messages read yet.</span>'}</div>
+      </div>`).join('');
+    stage.querySelector('#ct').innerHTML = st.log.map(l=>`<div class="log-row" style="color:${l.c}">${esc(l.t)}</div>`).join('') || '<span class="subtext">Try FETCH → Crash to watch uncommitted messages replay.</span>';
+    stage.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
+      const n = b.dataset.g, g = st.groups[n], a = b.dataset.a;
+      if (a === 'f') {
+        const s = g.p ?? g.c, batch = msgs.slice(s, s + 2);
+        if (!batch.length) { st.log.unshift({ t: `${n}: end_offset reached`, c: '#8ea3bc' }); draw(); return; }
+        batch.forEach((m, k) => {
+          const rep = g.out.some(x => x.startsWith(`#${s+k}\t`));
+          g.out.push(`#${s+k}\t${m}${rep ? '  [REPLAYED]' : ''}`);
+        });
+        g.p = s + batch.length;
+        st.log.unshift({ t: `${n}: FETCH(${s}, 2) → printed #${s}..#${g.p-1} (awaiting COMMIT)`, c: '#79c0ff' });
+      } else if (a === 'c' && g.p !== null) {
+        g.c = g.p; g.p = null;
+        st.log.unshift({ t: `${n}: COMMIT_OFFSET → OffsetStore[(${n}, orders, 0)] = ${g.c}`, c: '#7ee787' });
+      } else if (a === 'x') {
+        const lost = g.p !== null; g.p = null;
+        st.log.unshift({ t: `${n}: ⚡ CRASH & RESTART → FETCH_OFFSET=${g.c}${lost?' (batch replays!)':''}`, c: '#ff8e88' });
+      }
+      draw();
+    });
+  }
+  stage.querySelector('#cr').onclick = () => { st = { groups: { billing: { c: 0, p: null, out: [] }, analytics: { c: 0, p: null, out: [] } }, log: [] }; draw(); };
+  draw();
+}
+
+// ─── 4. SPARSE INDEX LOOKUP ───────────────────────────────────────────────────
+function sLookup(stage) {
+  const bases = [0, 180, 360], total = 520;
+  stage.innerHTML = `
+    <div class="slide-enter" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+        <div><h2 class="section-h">3-Step Sparse Index Lookup</h2><p class="subtext">Drag the target offset to watch segment search, sparse jump, and 64 KiB forward scan</p></div>
+        <label style="display:flex;align-items:center;gap:10px;font:600 13px var(--mono)">Target <input type="range" id="lr" min="0" max="${total-1}" value="257" style="width:200px;accent-color:var(--blue)" /><span id="lv" style="min-width:34px;color:var(--blue)">257</span></label>
+      </div>
+      <div class="grid-3" id="lsteps"></div>
+      <div class="card"><div style="display:flex;justify-content:space-between;font:600 12px var(--mono);margin-bottom:10px"><span>Sparse Index Entries (every 100th record)</span><span id="lsum" style="color:var(--green)"></span></div><div id="lstrip" style="display:flex;flex-wrap:wrap;gap:8px"></div></div>
+    </div>
+  `;
+  function upd(t) {
+    stage.querySelector('#lv').textContent = t;
+    let si = 0; for (let i = 0; i < bases.length; i++) if (bases[i] <= t) si = i;
+    const base = bases[si], end = si < bases.length - 1 ? bases[si+1] - 1 : total - 1;
+    const ent = []; for (let o = base; o <= end; o += 100) ent.push({ o, pos: (o - base) * 124 });
+    let hit = ent[0]; for (const e of ent) if (e.o <= t) hit = e;
+    const sc = t - hit.o;
+    stage.querySelector('#lsteps').innerHTML = `
+      <div class="card" style="border-color:rgba(88,166,255,0.55)"><div class="layer-tag" style="color:var(--blue)">Step 1 · Segment Search</div><div style="font:700 15px var(--mono);margin:6px 0">${String(base).padStart(20,'0')}.log</div><div class="subtext">Covers offsets ${base} .. ${end}</div></div>
+      <div class="card" style="border-color:rgba(63,185,80,0.55)"><div class="layer-tag" style="color:var(--green)">Step 2 · Sparse Index Jump</div><div style="font:700 15px var(--mono);margin:6px 0">offset #${hit.o} → 0x${hit.pos.toString(16).toUpperCase()}</div><div class="subtext">100× less RAM than full index</div></div>
+      <div class="card" style="border-color:rgba(240,168,72,0.55)"><div class="layer-tag" style="color:var(--amber)">Step 3 · Forward Scan</div><div style="font:700 15px var(--mono);margin:6px 0">${sc} record(s) skipped</div><div class="subtext">Inside 64 KiB RecordReader buffer</div></div>
+    `;
+    stage.querySelector('#lsum').textContent = `Jump #${hit.o} + ${sc} scan(s)`;
+    stage.querySelector('#lstrip').innerHTML = ent.map(e => `<div class="rec-chip ${e.o===hit.o?'indexed':''}">off ${e.o} → 0x${e.pos.toString(16).toUpperCase()}${e.o===hit.o?` <span style="color:var(--green)">(+${sc})</span>`:''}</div>`).join('');
+  }
+  stage.querySelector('#lr').oninput = e => upd(Number(e.target.value));
+  upd(257);
+}
+
+// ─── 5. CRASH RECOVERY ────────────────────────────────────────────────────────
+function sRecovery(stage) {
+  const sc = {
+    torn: { t:'Torn Write (Active)', out:'RECOVERED', c:'#3fb950', d:'Power failed halfway through appending record #105.', why:'Active segment is expected to absorb tail crashes. truncate_tail() + sync() cuts off partial bytes and preserves #0..#104.', steps:['Open exclusive .lock → OK','Load offsets.dat → CRC-32 valid','Scan closed segment 000..000.log → 100/100 OK','Scan active segment 000..100.log → #105 incomplete!','truncate_tail() + sync() removes partial bytes','Broker online — zero valid records lost'] },
+    flip: { t:'Flipped Bit (Active)', out:'TRUNCATED', c:'#f0a848', d:'One byte flipped inside record #104 before flush.', why:'CRC-32 catches any single-bit flip in header or payload. Tail truncated at #104 so readers never see corrupt bytes.', steps:['Open exclusive .lock → OK','Load offsets.dat → CRC-32 valid','Scan closed segment → 100/100 OK','Scan active segment → #104 CRC mismatch!','stderr warning + truncate_tail() at #104','Broker online with #0..#103'] },
+    old:  { t:'Corrupt Closed Segment', out:'REFUSED', c:'#f85149', d:'Bit rot struck a closed segment already synced on roll.', why:'Older segments were fsynced before rolling, so damage is NOT a torn write. Failing loudly prevents silent data loss.', steps:['Open exclusive .lock → OK','Load offsets.dat → CRC-32 valid','Scan closed segment 000..000.log → #42 CRC mismatch!','base_offset != base_offsets.back()','THROW std::runtime_error("corrupt segment")','Startup aborted loudly'] },
+    off:  { t:'Corrupt offsets.dat', out:'REFUSED', c:'#f85149', d:'Consumer offset snapshot failed its trailing 4-byte CRC-32.', why:'Silently resetting every group to offset 0 would replay entire histories unexpectedly. Abort loudly instead.', steps:['Open exclusive .lock → OK','Read data/offsets.dat','Compare trailing u32 vs crc32(body) → MISMATCH!','THROW std::runtime_error("corrupt offsets.dat")','Startup aborted loudly'] },
+  };
+  let k = 'torn', anim = null;
+  stage.innerHTML = `
+    <div class="slide-enter" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+        <div><h2 class="section-h">Crash Recovery Fault Injector</h2><p class="subtext">Inject a failure mode and restart the broker to trace recovery</p></div>
+        <button class="btn btn-primary" id="rr">⟳ Restart Broker</button>
+      </div>
+      <div class="grid-4" id="rfb"></div>
+      <div class="grid-arch">
+        <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:6px"><strong id="rt"></strong><span class="badge" id="rb"></span></div><p class="subtext" id="rd" style="margin-bottom:10px"></p><div class="log-box" id="rtr"></div></div>
+        <div class="card"><div class="layer-tag" style="margin-bottom:8px">Design Rationale</div><p id="rw" style="font-size:13.5px;line-height:1.6"></p></div>
+      </div>
+    </div>
+  `;
+  function btns() {
+    stage.querySelector('#rfb').innerHTML = Object.entries(sc).map(([id,s])=>`<button class="arch-node ${id===k?'active':''}" data-k="${id}"><span class="node-name">${s.t}</span><span class="layer-tag" style="color:${s.c}">${s.out}</span></button>`).join('');
+    stage.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { k = b.dataset.k; btns(); play(); });
+  }
+  function play() {
+    if (anim) clearInterval(anim);
+    const s = sc[k];
+    stage.querySelector('#rt').textContent = s.t;
+    const badge = stage.querySelector('#rb'); badge.textContent = s.out; badge.style.color = s.c; badge.style.borderColor = s.c;
+    stage.querySelector('#rd').textContent = s.d; stage.querySelector('#rw').textContent = s.why;
+    const tr = stage.querySelector('#rtr'); tr.innerHTML = '';
+    let i = 0;
+    anim = setInterval(() => {
+      if (i >= s.steps.length) { clearInterval(anim); return; }
+      const d = document.createElement('div'); d.className = 'log-row pop';
+      if (i === s.steps.length - 1) { d.style.color = s.c; d.style.borderColor = s.c; }
+      d.textContent = `${i+1}. ${s.steps[i++]}`; tr.appendChild(d);
+    }, 300);
+  }
+  stage.querySelector('#rr').onclick = play;
+  btns(); play();
+  onClean(() => { if (anim) clearInterval(anim); });
+}
+
+// ─── 6. TURNSTILE LAB ─────────────────────────────────────────────────────────
+function sTurnstile(stage) {
+  let mode = 'with', st = { r: 0, w: 0, wait: 0, tick: 0 };
+  stage.innerHTML = `
+    <div class="slide-enter" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+        <div><h2 class="section-h">Turnstile Anti-Starvation Lab</h2><p class="subtext">Raw Linux <code>std::shared_mutex</code> starved writers for <strong>117 s</strong> under steady reader traffic.</p></div>
+        <div style="display:flex;gap:8px"><button class="btn" id="tm0">Without Turnstile</button><button class="btn btn-primary" id="tm1">With Turnstile ✓</button></div>
+      </div>
+      <div class="grid-3">
+        <div class="card" style="text-align:center"><div class="layer-tag">Reads Completed</div><div id="tr" style="font:800 32px var(--mono);color:var(--green)">0</div></div>
+        <div class="card" style="text-align:center"><div class="layer-tag">Writes Completed</div><div id="tw" style="font:800 32px var(--mono);color:var(--blue)">0</div></div>
+        <div class="card" style="text-align:center"><div class="layer-tag">Writer Wait Ticks</div><div id="twt" style="font:800 32px var(--mono)">0</div></div>
+      </div>
+      <div class="card"><div style="display:flex;justify-content:space-between;font:600 12px var(--mono);margin-bottom:12px"><span id="tmsg"></span><span id="tlbl"></span></div><div class="grid-4" id="tlanes"></div></div>
+    </div>
+  `;
+  function setMode(m) {
+    mode = m; st = { r: 0, w: 0, wait: 0, tick: 0 };
+    stage.querySelector('#tm0').className = m === 'without' ? 'btn btn-red' : 'btn';
+    stage.querySelector('#tm1').className = m === 'with' ? 'btn btn-primary' : 'btn';
+    stage.querySelector('#tlbl').textContent = m === 'with' ? 'turnstile_ ACTIVE' : 'raw std::shared_mutex';
+  }
+  function step() {
+    st.tick++;
+    let ws = 'Waiting', rs = ['Reading','Reading','Reading'];
+    if (mode === 'without') {
+      st.r += 3; st.wait++;
+      if (st.tick % 9 === 0) { ws = 'Writing!'; rs = ['Blocked','Blocked','Blocked']; st.w++; st.wait = 0; stage.querySelector('#tmsg').textContent = 'Writer finally snuck through after starvation.'; }
+      else { ws = `STARVED (${st.wait})`; stage.querySelector('#tmsg').textContent = 'New readers barge into shared_lock — writer stuck!'; }
+    } else {
+      if (st.tick % 3 === 0) { ws = 'Writing!'; rs = ['Queued','Queued','Queued']; st.w++; st.wait = 0; stage.querySelector('#tmsg').textContent = 'Writer holds turnstile_ — readers queue fairly.'; }
+      else { st.r += 3; st.wait = 1; ws = 'Next in queue'; stage.querySelector('#tmsg').textContent = 'Readers execute in parallel via pread()/OVERLAPPED.'; }
+    }
+    stage.querySelector('#tr').textContent = st.r;
+    stage.querySelector('#tw').textContent = st.w;
+    const we = stage.querySelector('#twt'); we.textContent = st.wait;
+    we.style.color = mode === 'without' && st.wait >= 3 ? '#f85149' : '#e8eef6';
+    stage.querySelector('#tlanes').innerHTML = `
+      <div class="seg-box" style="text-align:center;border-color:${ws==='Writing!'?'var(--blue)':ws.startsWith('STARVED')?'var(--red)':'var(--border)'}">
+        <div class="layer-tag">Writer</div><div style="font:700 13px var(--mono);margin-top:6px;color:${ws==='Writing!'?'var(--blue)':ws.startsWith('STARVED')?'var(--red)':'var(--amber)'}">${ws}</div>
+      </div>
+      ${rs.map((x,i)=>`<div class="seg-box" style="text-align:center;border-color:${x==='Reading'?'rgba(63,185,80,0.5)':'var(--border)'}"><div class="layer-tag">Reader #${i+1}</div><div style="font:700 13px var(--mono);margin-top:6px;color:${x==='Reading'?'var(--green)':'var(--muted)'}">${x}</div></div>`).join('')}
+    `;
+  }
+  stage.querySelector('#tm0').onclick = () => { setMode('without'); step(); };
+  stage.querySelector('#tm1').onclick = () => { setMode('with'); step(); };
+  setMode('with'); step();
+  const t = setInterval(step, 680);
+  onClean(() => clearInterval(t));
+}
+
+// ─── 7. BINARY & CRC LAB ──────────────────────────────────────────────────────
+function sWire(stage) {
+  stage.innerHTML = `
+    <div class="slide-enter" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+        <label class="subtext">Topic <input class="input" id="wt" value="orders" style="width:110px;margin-left:4px"/></label>
+        <label class="subtext">Partition <input class="input" id="wp" type="number" min="0" max="255" value="0" style="width:66px;margin-left:4px"/></label>
+        <label class="subtext">Offset <input class="input" id="wo" type="number" min="0" value="42" style="width:76px;margin-left:4px"/></label>
+        <label class="subtext">Payload <input class="input" id="wm" value="hello" style="width:180px;margin-left:4px"/></label>
+      </div>
+      <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:10px"><strong>1. On-Disk Record (Big-Endian)</strong><span id="wrm" style="font:600 12px var(--mono);color:var(--amber)"></span></div><div id="wrb" style="display:flex;flex-wrap:wrap;gap:5px"></div></div>
+      <div class="card"><div style="display:flex;justify-content:space-between;margin-bottom:10px"><strong>2. TCP Wire Frame — PRODUCE (Opcode 2)</strong><span id="wfm" style="font:600 12px var(--mono);color:var(--purple)"></span></div><div id="wfb" style="display:flex;flex-wrap:wrap;gap:5px"></div></div>
+      <div class="card" style="display:flex;flex-wrap:wrap;gap:12px;font:600 11px var(--mono)">
+        <span style="color:#58a6ff">■ offset / topic</span>
+        <span style="color:#56d4dd">■ length / partition</span>
+        <span style="color:#bc8cff">■ timestamp / frame len</span>
+        <span style="color:#f0a848">■ CRC-32 / opcode</span>
+        <span style="color:#3fb950">■ payload bytes</span>
+      </div>
+    </div>
+  `;
+  const bs = (b, lbl, c) => `<span class="byte" title="${esc(lbl)}" style="color:${c};border-color:${c}66">${b.toString(16).toUpperCase().padStart(2,'0')}</span>`;
+  function upd() {
+    const topic = stage.querySelector('#wt').value || 'orders';
+    const part = Math.max(0, Math.min(255, Number(stage.querySelector('#wp').value) || 0));
+    const off = Math.max(0, Number(stage.querySelector('#wo').value) || 0);
+    const msg = stage.querySelector('#wm').value;
+    const mb = Array.from(enc.encode(msg)), tb = Array.from(enc.encode(topic)), ts = 1798035600000;
+    const recCrc = crc32(mb, crc32([...beU64(off), ...beU32(mb.length), ...beU64(ts)]));
+    stage.querySelector('#wrm').textContent = `${24 + mb.length} B · CRC-32 = 0x${hex(recCrc)}`;
+    stage.querySelector('#wrb').innerHTML = [
+      ...beU64(off).map(b => bs(b, 'offset (u64)', '#58a6ff')),
+      ...beU32(mb.length).map(b => bs(b, 'length (u32)', '#56d4dd')),
+      ...beU64(ts).map(b => bs(b, 'timestamp_ms (u64)', '#bc8cff')),
+      ...beU32(recCrc).map(b => bs(b, 'crc32 (u32)', '#f0a848')),
+      ...mb.map(b => bs(b, 'payload byte', '#3fb950')),
+    ].join('');
+    const fl = 1 + 2 + tb.length + 4 + 4 + mb.length;
+    stage.querySelector('#wfm').textContent = `length = ${fl} B (${4 + fl} B on wire)`;
+    stage.querySelector('#wfb').innerHTML = [
+      ...beU32(fl).map(b => bs(b, 'frame length (u32)', '#bc8cff')),
+      bs(2, 'opcode = 2 (PRODUCE)', '#f0a848'),
+      ...beU16(tb.length).map(b => bs(b, 'topic len (u16)', '#58a6ff')),
+      ...tb.map(b => bs(b, 'topic byte', '#58a6ff')),
+      ...beU32(part).map(b => bs(b, 'partition (u32)', '#56d4dd')),
+      ...beU32(mb.length).map(b => bs(b, 'blob len (u32)', '#3fb950')),
+      ...mb.map(b => bs(b, 'payload byte', '#3fb950')),
+    ].join('');
+  }
+  ['#wt','#wp','#wo','#wm'].forEach(s => stage.querySelector(s).oninput = upd);
+  upd();
+}
+
+go(0);
+</script>
+</body>
+</html>

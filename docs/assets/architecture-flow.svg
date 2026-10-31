@@ -1,0 +1,239 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-label="StreamLog Layered Architecture and Data Flow">
+  <defs>
+    <linearGradient id="archBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0f17"/>
+      <stop offset="100%" stop-color="#0f1520"/>
+    </linearGradient>
+    <filter id="gDot" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#58a6ff"/>
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3fb950"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#f0883e"/>
+    </marker>
+    <marker id="arrPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#bc8cff"/>
+    </marker>
+  </defs>
+
+  <style>
+    .hdr { font: 700 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #e6edf3; }
+    .layer { font: 700 10.5px 'SFMono-Regular', Consolas, monospace; letter-spacing: 0.8px; }
+    .boxTitle { font: 700 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .boxSub { font: 400 10.5px 'SFMono-Regular', Consolas, monospace; fill: #9bb0c6; }
+    .leg { font: 600 10.5px 'SFMono-Regular', Consolas, monospace; fill: #c9d1d9; }
+    .dashBlue { stroke-dasharray: 5 5; animation: mv 1.6s linear infinite; }
+    .dashGreen { stroke-dasharray: 5 5; animation: mv 1.6s linear infinite; }
+    .dashAmber { stroke-dasharray: 4 5; animation: mv 2.4s linear infinite; }
+    @keyframes mv { to { stroke-dashoffset: -20; } }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="1200" height="540" rx="14" fill="url(#archBg)" stroke="#243041" stroke-width="1.5"/>
+
+  <!-- Header & Legend -->
+  <text x="32" y="34" class="hdr">StreamLog — Layered Architecture &amp; Dynamic Data Flow</text>
+  <g transform="translate(650, 20)">
+    <line x1="0" y1="9" x2="26" y2="9" stroke="#58a6ff" stroke-width="2.2" class="dashBlue"/>
+    <text x="32" y="13" class="leg">Produce / Write</text>
+    <line x1="150" y1="9" x2="176" y2="9" stroke="#3fb950" stroke-width="2.2" class="dashGreen"/>
+    <text x="182" y="13" class="leg">Fetch / Read</text>
+    <line x1="286" y1="9" x2="312" y2="9" stroke="#f0883e" stroke-width="2" class="dashAmber"/>
+    <text x="318" y="13" class="leg">Flush / Durability</text>
+    <line x1="450" y1="9" x2="476" y2="9" stroke="#bc8cff" stroke-width="2"/>
+    <text x="482" y="13" class="leg">Offsets</text>
+  </g>
+
+  <!-- Process outer boundary -->
+  <rect x="218" y="56" width="760" height="460" rx="12" fill="#101722" stroke="#2c3a4f" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="236" y="76" class="layer" fill="#79c0ff">STREAMLOG-SERVER PROCESS  ·  ZERO RUNTIME DEPENDENCIES</text>
+
+  <!-- CLIENTS column -->
+  <text x="36" y="76" class="layer" fill="#8b949e">CLIENTS</text>
+  <g transform="translate(28, 96)">
+    <rect width="152" height="72" rx="9" fill="#122136" stroke="#388bfd" stroke-width="1.3"/>
+    <text x="76" y="26" text-anchor="middle" class="boxTitle" fill="#79c0ff">Producer</text>
+    <text x="76" y="44" text-anchor="middle" class="boxSub">streamlog-cli</text>
+    <text x="76" y="59" text-anchor="middle" class="boxSub">Op=2 PRODUCE</text>
+  </g>
+  <g transform="translate(28, 198)">
+    <rect width="152" height="72" rx="9" fill="#12261c" stroke="#3fb950" stroke-width="1.3"/>
+    <text x="76" y="26" text-anchor="middle" class="boxTitle" fill="#7ee787">Consumer Group</text>
+    <text x="76" y="44" text-anchor="middle" class="boxSub">streamlog-cli</text>
+    <text x="76" y="59" text-anchor="middle" class="boxSub">Op=3/4/5</text>
+  </g>
+  <g transform="translate(28, 300)">
+    <rect width="152" height="72" rx="9" fill="#1f1830" stroke="#bc8cff" stroke-width="1.3"/>
+    <text x="76" y="26" text-anchor="middle" class="boxTitle" fill="#d2a8ff">Benchmark</text>
+    <text x="76" y="44" text-anchor="middle" class="boxSub">streamlog-bench</text>
+    <text x="76" y="59" text-anchor="middle" class="boxSub">--local / TCP</text>
+  </g>
+  <g transform="translate(28, 408)">
+    <rect width="152" height="68" rx="9" fill="#161b22" stroke="#30363d" stroke-width="1.1"/>
+    <text x="76" y="25" text-anchor="middle" class="boxTitle" fill="#c9d1d9">Client Library</text>
+    <text x="76" y="43" text-anchor="middle" class="boxSub">client.hpp</text>
+    <text x="76" y="57" text-anchor="middle" class="boxSub">blocking TCP RPC</text>
+  </g>
+
+  <!-- NETWORKING layer -->
+  <g transform="translate(242, 96)">
+    <rect width="194" height="236" rx="10" fill="#171426" stroke="#8957e5" stroke-width="1.3"/>
+    <text x="97" y="22" text-anchor="middle" class="layer" fill="#d2a8ff">TCP FRONT END</text>
+    <rect x="14" y="34" width="166" height="58" rx="7" fill="#1f1b33" stroke="#6e40c9"/>
+    <text x="97" y="56" text-anchor="middle" class="boxTitle" fill="#e2d4ff">Socket</text>
+    <text x="97" y="72" text-anchor="middle" class="boxSub">Winsock2 / BSD</text>
+    <text x="97" y="85" text-anchor="middle" class="boxSub">TCP_NODELAY</text>
+
+    <rect x="14" y="102" width="166" height="56" rx="7" fill="#1f1b33" stroke="#6e40c9"/>
+    <text x="97" y="124" text-anchor="middle" class="boxTitle" fill="#e2d4ff">Protocol Framing</text>
+    <text x="97" y="140" text-anchor="middle" class="boxSub">[4B len][1B type]</text>
+    <text x="97" y="152" text-anchor="middle" class="boxSub">max frame: 2 MiB</text>
+
+    <rect x="14" y="168" width="166" height="54" rx="7" fill="#1f1b33" stroke="#6e40c9"/>
+    <text x="97" y="190" text-anchor="middle" class="boxTitle" fill="#e2d4ff">Server</text>
+    <text x="97" y="206" text-anchor="middle" class="boxSub">1 thread / client</text>
+    <text x="97" y="217" text-anchor="middle" class="boxSub">100ms accept poll</text>
+  </g>
+
+  <!-- BROKER CORE -->
+  <g transform="translate(476, 96)">
+    <rect width="214" height="170" rx="10" fill="#111d18" stroke="#2ea043" stroke-width="1.3"/>
+    <text x="107" y="22" text-anchor="middle" class="layer" fill="#7ee787">BROKER CORE (NO NETWORK)</text>
+    <rect x="14" y="34" width="186" height="60" rx="7" fill="#162921" stroke="#3fb950"/>
+    <text x="107" y="55" text-anchor="middle" class="boxTitle" fill="#aff5b4">Broker</text>
+    <text x="107" y="71" text-anchor="middle" class="boxSub">topics_mutex_ (shared)</text>
+    <text x="107" y="85" text-anchor="middle" class="boxSub">atomic .new-topic</text>
+
+    <rect x="14" y="104" width="186" height="52" rx="7" fill="#162921" stroke="#3fb950"/>
+    <text x="107" y="125" text-anchor="middle" class="boxTitle" fill="#aff5b4">Validation</text>
+    <text x="107" y="141" text-anchor="middle" class="boxSub">1..256 parts · ≤ 1 MiB</text>
+  </g>
+
+  <!-- OFFSET STORE -->
+  <g transform="translate(476, 294)">
+    <rect width="214" height="94" rx="10" fill="#1f1a28" stroke="#a371f7" stroke-width="1.3"/>
+    <text x="107" y="22" text-anchor="middle" class="layer" fill="#d2a8ff">OFFSET STORE</text>
+    <text x="107" y="44" text-anchor="middle" class="boxTitle" fill="#e2d4ff">OffsetStore</text>
+    <text x="107" y="61" text-anchor="middle" class="boxSub">(grp, topic, part) → u64</text>
+    <text x="107" y="76" text-anchor="middle" class="boxSub">flush_mutex_ + mutex_</text>
+  </g>
+
+  <!-- FLUSHER THREAD -->
+  <g transform="translate(242, 360)">
+    <rect width="194" height="106" rx="10" fill="#23190f" stroke="#d29922" stroke-width="1.3"/>
+    <text x="97" y="22" text-anchor="middle" class="layer" fill="#ffa657">BACKGROUND WORKER</text>
+    <text x="97" y="47" text-anchor="middle" class="boxTitle" fill="#ffd8a8">Flusher Thread</text>
+    <text x="97" y="65" text-anchor="middle" class="boxSub">every 1000 ms (wait_for)</text>
+    <text x="97" y="80" text-anchor="middle" class="boxSub">per-partition try/catch</text>
+    <text x="97" y="95" text-anchor="middle" class="boxSub">final flush on SIGINT</text>
+  </g>
+
+  <!-- STORAGE ENGINE -->
+  <g transform="translate(730, 96)">
+    <rect width="224" height="292" rx="10" fill="#211810" stroke="#f0883e" stroke-width="1.3"/>
+    <text x="112" y="22" text-anchor="middle" class="layer" fill="#ffa657">STORAGE ENGINE</text>
+
+    <rect x="14" y="34" width="196" height="80" rx="7" fill="#2a1e13" stroke="#d29922"/>
+    <text x="112" y="55" text-anchor="middle" class="boxTitle" fill="#ffd8a8">Partition</text>
+    <text x="112" y="72" text-anchor="middle" class="boxSub">turnstile_ + shared_mutex</text>
+    <text x="112" y="86" text-anchor="middle" class="boxSub">roll @ 10 MiB</text>
+    <text x="112" y="100" text-anchor="middle" class="boxSub">torn-write recovery</text>
+
+    <rect x="14" y="124" width="196" height="72" rx="7" fill="#2a1e13" stroke="#d29922"/>
+    <text x="112" y="146" text-anchor="middle" class="boxTitle" fill="#ffd8a8">Segment</text>
+    <text x="112" y="163" text-anchor="middle" class="boxSub">{:020}.log files</text>
+    <text x="112" y="178" text-anchor="middle" class="boxSub">sparse idx (every 100th)</text>
+
+    <rect x="14" y="206" width="196" height="72" rx="7" fill="#2a1e13" stroke="#d29922"/>
+    <text x="112" y="228" text-anchor="middle" class="boxTitle" fill="#ffd8a8">Record &amp; Reader</text>
+    <text x="112" y="245" text-anchor="middle" class="boxSub">24B BE hdr + CRC-32</text>
+    <text x="112" y="260" text-anchor="middle" class="boxSub">64 KiB read chunks</text>
+  </g>
+
+  <!-- OS ABSTRACTION BAR -->
+  <g transform="translate(476, 412)">
+    <rect width="478" height="86" rx="10" fill="#241315" stroke="#da3633" stroke-width="1.3"/>
+    <text x="239" y="22" text-anchor="middle" class="layer" fill="#ff7b72">OS ABSTRACTION LAYER  (file.hpp  ·  bytes.hpp  ·  crc32.hpp)</text>
+    <text x="122" y="47" text-anchor="middle" class="boxTitle" fill="#ffb3b0">Windows (Win32 API)</text>
+    <text x="122" y="64" text-anchor="middle" class="boxSub">CreateFileW · OVERLAPPED</text>
+    <text x="122" y="77" text-anchor="middle" class="boxSub">FlushFileBuffers · share=0</text>
+    <line x1="239" y1="30" x2="239" y2="78" stroke="#4d2629" stroke-width="1.2"/>
+    <text x="358" y="47" text-anchor="middle" class="boxTitle" fill="#ffb3b0">Linux / macOS (POSIX)</text>
+    <text x="358" y="64" text-anchor="middle" class="boxSub">open · pread / pwrite</text>
+    <text x="358" y="77" text-anchor="middle" class="boxSub">fsync · flock · RLIMIT</text>
+  </g>
+
+  <!-- DISK column -->
+  <text x="1020" y="76" class="layer" fill="#8b949e">DISK (./data)</text>
+  <g transform="translate(1012, 96)">
+    <rect width="160" height="84" rx="9" fill="#1b1a12" stroke="#d29922" stroke-width="1.3"/>
+    <text x="80" y="26" text-anchor="middle" class="boxTitle" fill="#f2cc60">.lock</text>
+    <text x="80" y="44" text-anchor="middle" class="boxSub">exclusive lock</text>
+    <text x="80" y="59" text-anchor="middle" class="boxSub">1 broker / dir</text>
+    <text x="80" y="73" text-anchor="middle" class="boxSub">auto-released</text>
+  </g>
+  <g transform="translate(1012, 200)">
+    <rect width="160" height="104" rx="9" fill="#121e1a" stroke="#3fb950" stroke-width="1.3"/>
+    <text x="80" y="26" text-anchor="middle" class="boxTitle" fill="#7ee787">orders/0/*.log</text>
+    <text x="80" y="46" text-anchor="middle" class="boxSub">00000000000000000000</text>
+    <text x="80" y="62" text-anchor="middle" class="boxSub">00000000000000078251</text>
+    <text x="80" y="82" text-anchor="middle" class="boxSub">append-only</text>
+  </g>
+  <g transform="translate(1012, 324)">
+    <rect width="160" height="90" rx="9" fill="#1d1629" stroke="#bc8cff" stroke-width="1.3"/>
+    <text x="80" y="26" text-anchor="middle" class="boxTitle" fill="#d2a8ff">offsets.dat</text>
+    <text x="80" y="46" text-anchor="middle" class="boxSub">.tmp → sync →</text>
+    <text x="80" y="61" text-anchor="middle" class="boxSub">close → rename</text>
+    <text x="80" y="76" text-anchor="middle" class="boxSub">trailing CRC-32</text>
+  </g>
+
+  <!-- Connectors + Animated Packets -->
+  <!-- Producer -> Socket (Produce Blue) -->
+  <path d="M180,132 L240,132" fill="none" stroke="#58a6ff" stroke-width="2.2" class="dashBlue" marker-end="url(#arrBlue)"/>
+  <circle r="4" fill="#58a6ff" filter="url(#gDot)"><animateMotion dur="1.4s" repeatCount="indefinite" path="M180,132 L238,132"/></circle>
+
+  <!-- Consumer -> Socket (Fetch Green) -->
+  <path d="M180,234 L210,234 L210,162 L240,162" fill="none" stroke="#3fb950" stroke-width="2" class="dashGreen" marker-end="url(#arrGreen)"/>
+  <circle r="3.6" fill="#3fb950" filter="url(#gDot)"><animateMotion dur="1.8s" repeatCount="indefinite" path="M240,162 L210,162 L210,234 L180,234"/></circle>
+
+  <!-- Bench -> Socket -->
+  <path d="M180,336 L224,336 L224,180 L240,180" fill="none" stroke="#bc8cff" stroke-width="1.4" opacity="0.7" marker-end="url(#arrPurple)"/>
+
+  <!-- Server -> Broker -->
+  <path d="M436,184 L474,184" fill="none" stroke="#58a6ff" stroke-width="2.2" class="dashBlue" marker-end="url(#arrBlue)"/>
+  <circle r="3.8" fill="#58a6ff" filter="url(#gDot)"><animateMotion dur="1.1s" repeatCount="indefinite" path="M436,184 L472,184"/></circle>
+
+  <!-- Server -> OffsetStore -->
+  <path d="M436,288 L456,288 L456,340 L474,340" fill="none" stroke="#bc8cff" stroke-width="1.8" marker-end="url(#arrPurple)"/>
+
+  <!-- Broker -> Partition -->
+  <path d="M690,170 L728,170" fill="none" stroke="#58a6ff" stroke-width="2.2" class="dashBlue" marker-end="url(#arrBlue)"/>
+  <circle r="3.8" fill="#58a6ff" filter="url(#gDot)"><animateMotion dur="1.1s" repeatCount="indefinite" path="M690,170 L726,170"/></circle>
+
+  <!-- Partition -> Broker (Fetch Green) -->
+  <path d="M728,196 L692,196" fill="none" stroke="#3fb950" stroke-width="2" class="dashGreen" marker-end="url(#arrGreen)"/>
+  <circle r="3.5" fill="#3fb950" filter="url(#gDot)"><animateMotion dur="1.4s" repeatCount="indefinite" path="M728,196 L692,196"/></circle>
+
+  <!-- Broker -> OffsetStore -->
+  <path d="M583,266 L583,292" fill="none" stroke="#bc8cff" stroke-width="1.8" marker-end="url(#arrPurple)"/>
+
+  <!-- Flusher -> OffsetStore & Partition -->
+  <path d="M436,400 L460,400 L460,362 L474,362" fill="none" stroke="#f0883e" stroke-width="1.9" class="dashAmber" marker-end="url(#arrAmber)"/>
+  <path d="M436,424 L710,424 L710,236 L728,236" fill="none" stroke="#f0883e" stroke-width="1.9" class="dashAmber" marker-end="url(#arrAmber)"/>
+  <circle r="3.5" fill="#f0883e" filter="url(#gDot)"><animateMotion dur="2.6s" repeatCount="indefinite" path="M436,424 L710,424 L710,236 L728,236"/></circle>
+
+  <!-- Storage -> OS Layer -->
+  <path d="M842,388 L842,410" fill="none" stroke="#f0883e" stroke-width="1.8" marker-end="url(#arrAmber)"/>
+
+  <!-- Disk links -->
+  <path d="M954,136 L1010,136" fill="none" stroke="#d29922" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrAmber)"/>
+  <path d="M954,252 L1010,252" fill="none" stroke="#3fb950" stroke-width="2" class="dashGreen" marker-end="url(#arrGreen)"/>
+  <circle r="3.5" fill="#3fb950" filter="url(#gDot)"><animateMotion dur="1.5s" repeatCount="indefinite" path="M954,252 L1008,252"/></circle>
+  <path d="M690,370 L702,370 L702,400 L992,400 L992,368 L1010,368" fill="none" stroke="#bc8cff" stroke-width="1.7" marker-end="url(#arrPurple)"/>
+</svg>
