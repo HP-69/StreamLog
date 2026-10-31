@@ -1,0 +1,201 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 364" width="960" height="364" role="img" aria-label="Hard Patel (@HP-69) profile hero banner">
+  <title>Hard Patel — @HP-69</title>
+  <defs>
+    <!-- Canvas & Surface Gradients -->
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d0f12" />
+      <stop offset="55%" stop-color="#101319" />
+      <stop offset="100%" stop-color="#0b0d10" />
+    </linearGradient>
+
+    <radialGradient id="glow-crimson" cx="12%" cy="35%" r="48%">
+      <stop offset="0%" stop-color="#ff4d4d" stop-opacity="0.16" />
+      <stop offset="60%" stop-color="#e11d48" stop-opacity="0.04" />
+      <stop offset="100%" stop-color="#0d0f12" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="glow-amber" cx="88%" cy="22%" r="42%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.14" />
+      <stop offset="60%" stop-color="#fbbf24" stop-opacity="0.03" />
+      <stop offset="100%" stop-color="#0d0f12" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="glow-emerald" cx="76%" cy="92%" r="36%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#0d0f12" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="name-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff5e5e" />
+      <stop offset="55%" stop-color="#ff4d4d" />
+      <stop offset="100%" stop-color="#e11d48" />
+    </linearGradient>
+
+    <linearGradient id="top-edge" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff4d4d" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#f59e0b" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.7" />
+    </linearGradient>
+
+    <linearGradient id="accent-crimson" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff4d4d" />
+      <stop offset="100%" stop-color="#e11d48" stop-opacity="0.55" />
+    </linearGradient>
+
+    <linearGradient id="accent-amber" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.55" />
+    </linearGradient>
+
+    <linearGradient id="accent-emerald" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.55" />
+    </linearGradient>
+
+    <!-- Subtle Obsidian Blueprint Grid -->
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1b2029" stroke-width="0.75" />
+    </pattern>
+
+    <!-- Geometric Forge Watermark -->
+    <linearGradient id="hex-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff4d4d" stop-opacity="0.18" />
+      <stop offset="50%" stop-color="#f59e0b" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.06" />
+    </linearGradient>
+
+    <clipPath id="card-clip">
+      <rect x="1" y="1" width="958" height="362" rx="14" ry="14" />
+    </clipPath>
+
+    <clipPath id="c1-clip"><rect x="32" y="232" width="286" height="98" rx="10" /></clipPath>
+    <clipPath id="c2-clip"><rect x="337" y="232" width="286" height="98" rx="10" /></clipPath>
+    <clipPath id="c3-clip"><rect x="642" y="232" width="286" height="98" rx="10" /></clipPath>
+
+    <style>
+      .mono { font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .sans { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+      @keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      @keyframes blink {
+        0%, 49% { opacity: 1; }
+        50%, 100% { opacity: 0; }
+      }
+      .live-dot { animation: pulse 2.2s ease-in-out infinite; }
+      .cursor { animation: blink 1.1s step-end infinite; }
+    </style>
+  </defs>
+
+  <!-- Outer Frame -->
+  <g clip-path="url(#card-clip)">
+    <rect width="960" height="364" fill="url(#bg-grad)" />
+    <rect width="960" height="364" fill="url(#grid)" opacity="0.65" />
+    <rect width="960" height="364" fill="url(#glow-crimson)" />
+    <rect width="960" height="364" fill="url(#glow-amber)" />
+    <rect width="960" height="364" fill="url(#glow-emerald)" />
+
+    <!-- Subtle Geometric Forge Emblem (Top-Right Decorative) -->
+    <g transform="translate(808, 128)" opacity="0.45">
+      <polygon points="0,-58 50,-29 50,29 0,58 -50,29 -50,-29" fill="none" stroke="url(#hex-grad)" stroke-width="1.2" />
+      <polygon points="0,-40 35,-20 35,20 0,40 -35,20 -35,-20" fill="none" stroke="#f59e0b" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="4 4" />
+      <polygon points="0,-22 19,-11 19,11 0,22 -19,11 -19,-11" fill="#ff4d4d" fill-opacity="0.06" stroke="#ff4d4d" stroke-opacity="0.28" stroke-width="1" />
+      <line x1="-50" y1="-29" x2="0" y2="0" stroke="#ff4d4d" stroke-opacity="0.16" stroke-width="0.9" />
+      <line x1="50" y1="-29" x2="0" y2="0" stroke="#f59e0b" stroke-opacity="0.16" stroke-width="0.9" />
+      <line x1="0" y1="58" x2="0" y2="0" stroke="#10b981" stroke-opacity="0.16" stroke-width="0.9" />
+      <circle cx="0" cy="0" r="3" fill="#ff4d4d" opacity="0.7" />
+    </g>
+
+    <!-- Glowing Top Border Strip -->
+    <rect x="0" y="0" width="960" height="2.5" fill="url(#top-edge)" />
+
+    <!-- Terminal Title Bar -->
+    <rect x="0" y="2.5" width="960" height="44" fill="#13161c" fill-opacity="0.92" />
+    <line x1="0" y1="46.5" x2="960" y2="46.5" stroke="#252a34" stroke-width="1" />
+
+    <!-- macOS Traffic Lights -->
+    <circle cx="28" cy="24.5" r="5.5" fill="#ff4d4d" />
+    <circle cx="48" cy="24.5" r="5.5" fill="#f59e0b" />
+    <circle cx="68" cy="24.5" r="5.5" fill="#10b981" />
+
+    <!-- Terminal Prompt (inline cursor avoids cross-OS font metric drift) -->
+    <text x="94" y="29" class="mono" font-size="12.5" letter-spacing="0.2">
+      <tspan fill="#ff4d4d" font-weight="600">hard@workstation</tspan>
+      <tspan fill="#8b949e"> </tspan>
+      <tspan fill="#f59e0b">~/HP-69</tspan>
+      <tspan fill="#8b949e"> % </tspan>
+      <tspan fill="#f0f6fc">cat profile.json </tspan>
+      <tspan fill="#f59e0b" class="cursor">▌</tspan>
+    </text>
+
+    <!-- Live Status Pill -->
+    <rect x="668" y="12" width="260" height="25" rx="12.5" fill="#0d0f12" stroke="#10b981" stroke-opacity="0.45" stroke-width="1" />
+    <circle cx="684" cy="24.5" r="3.8" fill="#10b981" class="live-dot" />
+    <text x="696" y="28.5" class="mono" font-size="10" font-weight="600" fill="#10b981" letter-spacing="0.6">OPEN TO SYSTEMS &amp; FULL-STACK</text>
+
+    <!-- Identity Block -->
+    <text x="34" y="88" class="mono" font-size="11.5" fill="#8b949e" letter-spacing="1.2">
+      <tspan fill="#ff4d4d">//</tspan> SYSTEMS ENGINEER · STORAGE &amp; REAL-TIME ARCHITECT
+    </text>
+
+    <!-- Bold Name + Handle -->
+    <text x="32" y="148" class="mono" font-size="52" font-weight="800" letter-spacing="-1.2" fill="url(#name-grad)">Hard Patel</text>
+
+    <!-- Handle Pill -->
+    <g transform="translate(362, 114)">
+      <rect x="0" y="0" width="256" height="32" rx="8" fill="#13161c" stroke="#f59e0b" stroke-opacity="0.4" stroke-width="1" />
+      <text x="14" y="21" class="mono" font-size="13.5" font-weight="600" fill="#f59e0b" letter-spacing="0.2">@HP-69 · build from scratch</text>
+    </g>
+
+    <!-- Tagline -->
+    <text x="34" y="186" class="sans" font-size="16" font-weight="400" fill="#d0d7de">
+      Engineering low-latency storage engines, relational databases, and real-time messaging platforms.
+    </text>
+
+    <!-- Subtle Divider Metadata Line -->
+    <text x="34" y="212" class="mono" font-size="11" fill="#8b949e">
+      <tspan fill="#fbbf24">focus</tspan>=storage-internals · <tspan fill="#ff4d4d">stack</tspan>=cpp23/ts/node · <tspan fill="#10b981">mode</tspan>=zero-magic-fundamentals
+    </text>
+
+    <!-- Card 1: SYSTEMS & STORAGE -->
+    <g clip-path="url(#c1-clip)">
+      <rect x="32" y="232" width="286" height="98" rx="10" fill="#13161c" />
+      <rect x="32" y="232" width="286" height="3.5" fill="url(#accent-crimson)" />
+    </g>
+    <rect x="32" y="232" width="286" height="98" rx="10" fill="none" stroke="#252a34" stroke-width="1" />
+    <circle cx="51" cy="257" r="4" fill="#ff4d4d" />
+    <text x="63" y="261" class="mono" font-size="11.2" font-weight="700" fill="#f0f6fc" letter-spacing="1.1">SYSTEMS &amp; STORAGE</text>
+    <text x="48" y="287" class="mono" font-size="10.6" fill="#fbbf24">C++23 · TypeScript · WAL · B+ Trees</text>
+    <text x="48" y="310" class="sans" font-size="11.5" fill="#8b949e">4 KB pages, CRC32 recovery, TCP framing</text>
+
+    <!-- Card 2: REAL-TIME & WEB -->
+    <g clip-path="url(#c2-clip)">
+      <rect x="337" y="232" width="286" height="98" rx="10" fill="#13161c" />
+      <rect x="337" y="232" width="286" height="3.5" fill="url(#accent-amber)" />
+    </g>
+    <rect x="337" y="232" width="286" height="98" rx="10" fill="none" stroke="#252a34" stroke-width="1" />
+    <circle cx="356" cy="257" r="4" fill="#f59e0b" />
+    <text x="368" y="261" class="mono" font-size="11.2" font-weight="700" fill="#f0f6fc" letter-spacing="1.1">REAL-TIME &amp; WEB</text>
+    <text x="353" y="287" class="mono" font-size="10.3" fill="#fbbf24">Node.js · React · Socket.IO · MongoDB</text>
+    <text x="353" y="310" class="sans" font-size="11.5" fill="#8b949e">Live presence, read receipts, GridFS media</text>
+
+    <!-- Card 3: COMPETITIVE PROGRAMMING -->
+    <g clip-path="url(#c3-clip)">
+      <rect x="642" y="232" width="286" height="98" rx="10" fill="#13161c" />
+      <rect x="642" y="232" width="286" height="3.5" fill="url(#accent-emerald)" />
+    </g>
+    <rect x="642" y="232" width="286" height="98" rx="10" fill="none" stroke="#252a34" stroke-width="1" />
+    <circle cx="661" cy="257" r="4" fill="#10b981" />
+    <text x="673" y="261" class="mono" font-size="11" font-weight="700" fill="#f0f6fc" letter-spacing="0.9">COMPETITIVE PROGRAMMING</text>
+    <text x="658" y="287" class="mono" font-size="10.6" fill="#34d399">Codeforces @Megatronus69 · DSA</text>
+    <text x="658" y="310" class="sans" font-size="11.5" fill="#8b949e">Algorithms, complexity, systems thinking</text>
+
+    <!-- Subtle Bottom Corner Readout -->
+    <text x="34" y="350" class="mono" font-size="9.5" fill="#545d68" letter-spacing="0.6">FORGE THEME · #0d0f12 / #ff4d4d / #f59e0b / #10b981</text>
+    <text x="926" y="350" text-anchor="end" class="mono" font-size="9.5" fill="#545d68" letter-spacing="0.6">github.com/HP-69</text>
+  </g>
+
+  <!-- Outer Crisp Border -->
+  <rect x="0.5" y="0.5" width="959" height="363" rx="14" ry="14" fill="none" stroke="#252a34" stroke-width="1.2" />
+</svg>
