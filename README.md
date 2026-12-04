@@ -21,7 +21,7 @@ consumers read them back at their own pace. A message is not deleted when it is 
 group just remembers its position, called an **offset**.
 
 StreamLog is plain C++ on top of the operating system: files, sockets and threads, with no libraries to
-install. It is built for **Windows** and also runs on Linux and macOS.
+install. It is built for **Windows 10 and 11**.
 
 | Feature | How it works |
 |---|---|
@@ -86,7 +86,7 @@ With a consumer group, reading resumes where the group stopped:
 | `.\build.bat bench` | Build and run the benchmark |
 | `.\build.bat clean` | Delete all build output |
 
-On Linux and macOS, use `make`, `make test`, `make bench` and `make clean`.
+<sub>Also works on Linux and macOS with `make`, `make test`, `make bench` and `make clean`.</sub>
 
 <details>
 <summary><b>All commands and options</b></summary>
