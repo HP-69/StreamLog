@@ -1,0 +1,75 @@
+// StreamLog — System Architecture (Eraser.io DSL)
+// Import or paste directly at https://app.eraser.io
+
+title StreamLog — Single-Node Persistent Event Streaming Broker (C++23)
+colorMode pastel
+styleMode shadow
+typeface mono
+
+// ── External Clients ──────────────────────────────────────────────
+Clients [icon: monitor, color: blue] {
+  cli [label: "streamlog-cli\n(create / produce / consume)", icon: terminal]
+  bench [label: "streamlog-bench\n(--local / remote load test)", icon: activity]
+  custom [label: "Client Library\n(include/streamlog/client.hpp)", icon: code]
+}
+
+// ── StreamLog Broker Process ──────────────────────────────────────
+StreamLogProcess [label: "streamlog-server Process", color: gray] {
+
+  Networking [label: "TCP Front End", color: purple] {
+    protocol [label: "Protocol Framing\n[4B len][1B type][payload]\nmax frame: 2 MiB", icon: layers]
+    server [label: "Server\naccept_loop (100ms poll)\n1 thread per client", icon: server]
+  }
+
+  Core [label: "Broker Core (No Networking)", color: green] {
+    broker [label: "Broker\ntopics_mutex_ (shared_mutex)\nmax 256 partitions/topic\natomic .new-topic staging", icon: cpu]
+    flusher [label: "Flusher Thread\n1s wait_for loop\nisolated per-partition sync", icon: clock]
+    offsets [label: "OffsetStore\n(group, topic, partition) -> u64\nflush_mutex_ + mutex_", icon: bookmark]
+  }
+
+  StorageEngine [label: "Storage Engine", color: orange] {
+    partition [label: "Partition\nturnstile_ + shared_mutex\nsegment roll @ 10 MiB\nstartup recovery", icon: git-branch]
+    segment [label: "Segment\n20-digit base offset .log\nsparse index (every 100th)", icon: file-text]
+    record [label: "Record & RecordReader\n24B BE header + CRC-32\n64 KiB read chunk buffer\nmax payload: 1 MiB", icon: shield]
+  }
+
+  OSLayer [label: "OS Abstraction Layer (Zero External Runtime Deps)", color: red] {
+    socket [label: "Socket (socket.cpp)\nWinsock2 / BSD sockets\nTCP_NODELAY, CancelIoEx", icon: wifi]
+    file [label: "File (file_windows.cpp / file_posix.cpp)\nOVERLAPPED / pread & pwrite\nFlushFileBuffers / fsync\nopen_exclusive (.lock)", icon: hard-drive]
+    primitives [label: "bytes.hpp & crc32.hpp\nbig-endian ByteReader/Writer\nIEEE 802.3 CRC-32 table", icon: binary]
+  }
+}
+
+// ── Persistent Disk Layout ────────────────────────────────────────
+Disk [label: "Data Directory (./data)", icon: database, color: yellow] {
+  lockfile [label: ".lock\nexclusive single-broker lock", icon: lock]
+  offsetsfile [label: "offsets.dat\natomic .tmp -> sync -> rename\ntrailing CRC-32", icon: file]
+  topicdir [label: "<topic>/<partition>/\n00000000000000000000.log\n00000000000000078251.log", icon: folder]
+}
+
+// ── Relationships ─────────────────────────────────────────────────
+cli > socket: "TCP 127.0.0.1:9092"
+bench > socket: "TCP (ephemeral port w/ --local)"
+custom > socket: "Blocking RPC"
+
+socket <> protocol: "Length-prefixed frames"
+protocol <> server: "Opcode (1..5) / Status (0..5)"
+server > broker: "Dispatches requests"
+
+broker > partition: "find_partition() shared lock"
+broker > offsets: "commit_offset / committed_offset"
+flusher -.-> partition: "sync() under shared lock"
+flusher -.-> offsets: "flush() snapshot"
+
+partition > segment: "binary search base_offset"
+segment > record: "encode_record / reader_at"
+record > primitives: "BE encode + continuous CRC-32"
+offsets > primitives: "BE encode + CRC-32"
+
+partition > file: "append / read_at / truncate / sync"
+broker > file: "open_exclusive(.lock) & rename"
+offsets > file: "write_file_atomically()"
+
+file > lockfile: "OS-released on crash"
+file > offsetsfile: "atomic replace"
+file > topicdir: "append-only segments"

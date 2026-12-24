@@ -1,0 +1,122 @@
+// StreamLog — Dynamic Workflows (Eraser.io DSL)
+// Import or paste each section at https://app.eraser.io
+
+// ==================================================================
+// 1. PRODUCE & SEGMENT ROLLING WORKFLOW
+// ==================================================================
+title StreamLog — Produce & Segment Rolling (Sequence)
+
+Producer [icon: terminal, color: blue]
+ServerThread [icon: server, color: purple]
+Broker [icon: cpu, color: green]
+Partition [icon: git-branch, color: orange]
+Segment [icon: file-text, color: orange]
+OSPageCache [icon: hard-drive, color: red]
+Flusher [icon: clock, color: yellow]
+
+Producer > ServerThread: "Frame[len | Op=2 PRODUCE | topic, part, blob]"
+ServerThread > ServerThread: "ByteReader decode (bounds-checked)"
+ServerThread > Broker: "produce(topic, partition, payload)"
+Broker > Broker: "check payload <= 1 MiB"
+Broker > Partition: "find_partition() via shared_lock(topics_mutex_)"
+
+Partition > Partition: "lock turnstile_ (blocks new readers)"
+Partition > Partition: "unique_lock(mutex_) (waits for active readers)"
+Partition > Partition: "release turnstile_, assign offset + now_ms()"
+
+alt [label: "active_size > 0 && active_size + record_size > max_segment_bytes"] {
+  Partition > Segment: "truncate_tail() + sync() old segment (durable)"
+  Partition > Segment: "create <next_offset:020>.log + sync_directory()"
+}
+
+Partition > Segment: "append(record)"
+Segment > Segment: "encode BE header + continuous CRC-32"
+Segment > OSPageCache: "file.write_at(bytes, size_)"
+Segment > Segment: "if (offset - base) % 100 == 0 -> push IndexEntry"
+Segment > Segment: "size_ += bytes, next_offset_ = offset + 1"
+Partition > Partition: "dirty_ = true, unlock mutex_"
+Broker > ServerThread: "return offset"
+ServerThread > Producer: "Frame[len | Status=0 OK | u64 offset]"
+
+Flusher -.-> Partition: "every 1000ms: shared_lock + if dirty_.exchange(false)"
+Flusher -.-> OSPageCache: "FlushFileBuffers() / fsync()"
+
+// ==================================================================
+// 2. CONSUME & CONSUMER GROUP WORKFLOW (AT-LEAST-ONCE)
+// ==================================================================
+// Copy below into a separate Eraser sequence diagram canvas:
+
+// title StreamLog — Consume & Consumer Group (At-Least-Once)
+//
+// Consumer [icon: terminal, color: blue]
+// Server [icon: server, color: purple]
+// Broker [icon: cpu, color: green]
+// OffsetStore [icon: bookmark, color: yellow]
+// Partition [icon: git-branch, color: orange]
+// Segment [icon: file-text, color: orange]
+//
+// opt [label: "--group specified and --from omitted"] {
+//   Consumer > Server: "Frame[Op=5 FETCH_OFFSET | group, topic, part]"
+//   Server > Broker: "committed_offset(key)"
+//   Broker > OffsetStore: "committed(key)"
+//   OffsetStore > Consumer: "Status=0 OK | found(u8), offset(u64)"
+// }
+//
+// loop [label: "while remaining > 0"] {
+//   Consumer > Server: "Frame[Op=3 FETCH | topic, part, offset, min(remaining, 500)]"
+//   Server > Broker: "fetch(topic, part, offset, max_records)"
+//   Broker > Partition: "fetch(offset, max_records, 1 MiB)"
+//   Partition > Partition: "lock turnstile_ -> shared_lock -> unlock turnstile_"
+//   Partition > Segment: "upper_bound(segments_, offset)"
+//   Segment > Segment: "upper_bound(index_, offset) (every 100th record)"
+//   Segment > Segment: "RecordReader scan forward (64 KiB chunks + CRC check)"
+//   Partition > Consumer: "Status=0 OK | end_offset, count, records[]"
+//   Consumer > Consumer: "print & stdout.flush()"
+//   opt [label: "--group specified && count > 0"] {
+//     Consumer > Server: "Frame[Op=4 COMMIT_OFFSET | group, topic, part, next_offset]"
+//     Server > Broker: "commit_offset(key, next_offset)"
+//     Broker > OffsetStore: "offsets_[key] = next_offset; dirty_ = true"
+//     OffsetStore > Consumer: "Status=0 OK"
+//   }
+//   opt [label: "offset == end_offset && --follow"] {
+//     Consumer > Consumer: "sleep 200ms and poll again"
+//   }
+// }
+
+// ==================================================================
+// 3. STARTUP, CRASH RECOVERY & GRACEFUL SHUTDOWN (FLOWCHART)
+// ==================================================================
+// Copy below into a separate Eraser flowchart canvas:
+
+// title StreamLog — Crash Recovery & Startup Flowchart
+// direction down
+//
+// Start [shape: oval, color: blue, label: "streamlog-server start"]
+// RaiseFD [label: "raise_open_file_limit()\n(up to 10,240 on POSIX)"]
+// LockDir [label: "File::open_exclusive(.lock)\n(LOCK_EX|LOCK_NB / share=0)"]
+// LockFail [shape: diamond, color: red, label: "Already locked?"]
+// AbortLock [shape: oval, color: red, label: "Exit: dir in use"]
+// LoadOffsets [label: "Load offsets.dat\nverify trailing CRC-32"]
+// OffsetsOK [shape: diamond, color: orange, label: "offsets.dat valid?"]
+// AbortOffsets [shape: oval, color: red, label: "Fail startup\n(corrupt offsets)"]
+// ScanTopics [label: "Scan data_dir subdirs\n(skip dotfiles, contiguous 0..N-1)"]
+// LoadSegs [label: "Sort *.log by base offset\nverify no offset gaps"]
+// RecoverSeg [label: "Segment::recover()\nscan + CRC verify + rebuild sparse index"]
+// HasInvalid [shape: diamond, color: orange, label: "invalid_bytes > 0?"]
+// IsActive [shape: diamond, color: orange, label: "Is active (last) segment?"]
+// Truncate [color: green, label: "truncate_tail() + sync()\nremove torn write"]
+// AbortCorrupt [shape: oval, color: red, label: "Fail startup\n(corrupt closed segment)"]
+// Ready [shape: oval, color: green, label: "Start flusher thread + TCP Server"]
+//
+// Start > RaiseFD > LockDir > LockFail
+// LockFail > AbortLock: "yes"
+// LockFail > LoadOffsets: "no"
+// LoadOffsets > OffsetsOK
+// OffsetsOK > AbortOffsets: "corrupt"
+// OffsetsOK > ScanTopics: "valid / missing"
+// ScanTopics > LoadSegs > RecoverSeg > HasInvalid
+// HasInvalid > Ready: "no (all valid)"
+// HasInvalid > IsActive: "yes"
+// IsActive > Truncate: "yes"
+// IsActive > AbortCorrupt: "no (older)"
+// Truncate > Ready

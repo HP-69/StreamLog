@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="StreamLog — Persistent Event Streaming Broker in C++23">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1018"/>
+      <stop offset="50%" stop-color="#0d1522"/>
+      <stop offset="100%" stop-color="#0b111a"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#58a6ff"/>
+      <stop offset="50%" stop-color="#3fb950"/>
+      <stop offset="100%" stop-color="#d2a8ff"/>
+    </linearGradient>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f0f6fc"/>
+      <stop offset="65%" stop-color="#a5d6ff"/>
+      <stop offset="100%" stop-color="#7ee787"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1b2636" stroke-width="0.7" opacity="0.65"/>
+    </pattern>
+  </defs>
+
+  <style>
+    .title { font: 800 52px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; letter-spacing: -1px; }
+    .sub { font: 400 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #9bb1c9; }
+    .mono { font: 600 11px 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace; }
+    .tag { font: 600 11px 'SFMono-Regular', Consolas, monospace; fill: #c9d1d9; }
+    .flow-line { stroke-dasharray: 6 6; animation: dash 1.6s linear infinite; }
+    .flow-green { stroke-dasharray: 6 6; animation: dash 1.4s linear infinite; }
+    .pulse { animation: pulse 2.4s ease-in-out infinite; transform-origin: center; }
+    .blink { animation: blink 2.2s ease-in-out infinite; }
+    @keyframes dash { to { stroke-dashoffset: -24; } }
+    @keyframes pulse { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
+    @keyframes blink { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+  </style>
+
+  <!-- Background -->
+  <rect width="1200" height="280" rx="14" fill="url(#bg)" stroke="#243041" stroke-width="1.5"/>
+  <rect width="1200" height="280" rx="14" fill="url(#grid)"/>
+
+  <!-- Top accent bar -->
+  <rect x="0" y="0" width="1200" height="4" rx="2" fill="url(#accentGrad)"/>
+
+  <!-- Ambient radial accents -->
+  <circle cx="210" cy="110" r="140" fill="#1f6feb" opacity="0.08"/>
+  <circle cx="980" cy="150" r="170" fill="#238636" opacity="0.08"/>
+
+  <!-- Left: Title & Description -->
+  <g transform="translate(56, 54)">
+    <rect x="0" y="0" width="218" height="24" rx="12" fill="#132238" stroke="#2d4c73" stroke-width="1"/>
+    <circle cx="14" cy="12" r="4" fill="#3fb950" class="blink"/>
+    <text x="26" y="16" class="mono" fill="#7ee787">SINGLE-NODE MINI-KAFKA</text>
+
+    <text x="0" y="80" class="title" fill="url(#titleGrad)">StreamLog</text>
+    <text x="2" y="114" class="sub">Persistent, crash-recoverable event streaming broker</text>
+    <text x="2" y="138" class="sub">built in pure <tspan fill="#79c0ff" font-weight="600">C++23</tspan> with zero runtime dependencies.</text>
+
+    <!-- Stat pills -->
+    <g transform="translate(0, 160)">
+      <rect x="0" y="0" width="118" height="26" rx="6" fill="#161b22" stroke="#30363d"/>
+      <text x="59" y="17" text-anchor="middle" class="tag" fill="#79c0ff">32.5k msg/s</text>
+
+      <rect x="128" y="0" width="118" height="26" rx="6" fill="#161b22" stroke="#30363d"/>
+      <text x="187" y="17" text-anchor="middle" class="tag" fill="#7ee787">1.3M read/s</text>
+
+      <rect x="256" y="0" width="110" height="26" rx="6" fill="#161b22" stroke="#30363d"/>
+      <text x="311" y="17" text-anchor="middle" class="tag" fill="#d2a8ff">49.5 µs p99</text>
+
+      <rect x="376" y="0" width="102" height="26" rx="6" fill="#161b22" stroke="#30363d"/>
+      <text x="427" y="17" text-anchor="middle" class="tag" fill="#ffa657">CRC-32</text>
+    </g>
+  </g>
+
+  <!-- Right: Animated Streaming Log Pipeline -->
+  <g transform="translate(600, 48)">
+    <!-- Container -->
+    <rect x="0" y="0" width="548" height="184" rx="12" fill="#0f1621" stroke="#263345" stroke-width="1.2"/>
+    <text x="18" y="24" class="mono" fill="#6e86a3">LIVE PIPELINE  ·  TCP :9092  →  APPEND-ONLY LOG</text>
+    <circle cx="524" cy="20" r="4.5" fill="#3fb950" class="pulse"/>
+
+    <!-- Producer Node -->
+    <g transform="translate(20, 62)">
+      <rect width="88" height="62" rx="8" fill="#112238" stroke="#388bfd" stroke-width="1.3"/>
+      <text x="44" y="28" text-anchor="middle" class="mono" fill="#79c0ff">PRODUCER</text>
+      <text x="44" y="45" text-anchor="middle" class="mono" fill="#8b949e" font-size="10">Op=2 Frame</text>
+    </g>
+
+    <!-- Line Producer -> Partition -->
+    <line x1="108" y1="93" x2="176" y2="93" stroke="#58a6ff" stroke-width="2" class="flow-line"/>
+    <polygon points="172,88 182,93 172,98" fill="#58a6ff"/>
+
+    <!-- Animated Produce Packet -->
+    <circle r="4.5" fill="#58a6ff" filter="url(#glow)">
+      <animateMotion dur="1.5s" repeatCount="indefinite" path="M110,93 L178,93"/>
+    </circle>
+
+    <!-- Segmented Partition Log -->
+    <g transform="translate(184, 48)">
+      <rect width="194" height="90" rx="8" fill="#121d1a" stroke="#2ea043" stroke-width="1.3"/>
+      <text x="97" y="20" text-anchor="middle" class="mono" fill="#7ee787">orders / p0  ·  .log</text>
+
+      <!-- Log records -->
+      <rect x="12" y="30" width="32" height="24" rx="4" fill="#1b4332" stroke="#3fb950" stroke-width="1"/>
+      <text x="28" y="46" text-anchor="middle" class="mono" fill="#a7f3d0">0</text>
+
+      <rect x="48" y="30" width="32" height="24" rx="4" fill="#1b4332" stroke="#3fb950" stroke-width="1"/>
+      <text x="64" y="46" text-anchor="middle" class="mono" fill="#a7f3d0">1</text>
+
+      <rect x="84" y="30" width="32" height="24" rx="4" fill="#1f4d3a" stroke="#3fb950" stroke-width="1"/>
+      <text x="100" y="46" text-anchor="middle" class="mono" fill="#a7f3d0">2</text>
+
+      <rect x="120" y="30" width="32" height="24" rx="4" fill="#1f4d3a" stroke="#56d364" stroke-width="1"/>
+      <text x="136" y="46" text-anchor="middle" class="mono" fill="#d2f8dc">3</text>
+
+      <rect x="156" y="30" width="26" height="24" rx="4" fill="#14293d" stroke="#58a6ff" stroke-width="1.2" class="blink"/>
+      <text x="169" y="46" text-anchor="middle" class="mono" fill="#79c0ff">4</text>
+
+      <text x="14" y="74" class="mono" fill="#8b949e" font-size="9.5">sparse idx: [0, 100, 200...]</text>
+    </g>
+
+    <!-- Line Partition -> Consumer A -->
+    <path d="M378,76 C406,76 406,68 432,68" fill="none" stroke="#3fb950" stroke-width="2" class="flow-green"/>
+    <polygon points="428,63 438,68 428,73" fill="#3fb950"/>
+    <circle r="4" fill="#7ee787" filter="url(#glow)">
+      <animateMotion dur="1.7s" repeatCount="indefinite" path="M378,76 C406,76 406,68 434,68"/>
+    </circle>
+
+    <!-- Line Partition -> Consumer B -->
+    <path d="M378,110 C406,110 406,128 432,128" fill="none" stroke="#d2a8ff" stroke-width="2" class="flow-line"/>
+    <polygon points="428,123 438,128 428,133" fill="#d2a8ff"/>
+    <circle r="4" fill="#d2a8ff" filter="url(#glow)">
+      <animateMotion dur="2.1s" repeatCount="indefinite" path="M378,110 C406,110 406,128 434,128"/>
+    </circle>
+
+    <!-- Consumer A -->
+    <g transform="translate(440, 44)">
+      <rect width="88" height="44" rx="7" fill="#12281c" stroke="#3fb950" stroke-width="1.2"/>
+      <text x="44" y="20" text-anchor="middle" class="mono" fill="#7ee787">billing</text>
+      <text x="44" y="34" text-anchor="middle" class="mono" fill="#8b949e" font-size="9.5">offset = 4</text>
+    </g>
+
+    <!-- Consumer B -->
+    <g transform="translate(440, 102)">
+      <rect width="88" height="44" rx="7" fill="#231833" stroke="#bc8cff" stroke-width="1.2"/>
+      <text x="44" y="20" text-anchor="middle" class="mono" fill="#d2a8ff">analytics</text>
+      <text x="44" y="34" text-anchor="middle" class="mono" fill="#8b949e" font-size="9.5">offset = 2</text>
+    </g>
+
+    <!-- Flusher footer bar -->
+    <g transform="translate(20, 152)">
+      <text x="0" y="14" class="mono" fill="#ffa657" font-size="10">⟳  Flusher: fsync / FlushFileBuffers every 1s  ·  offsets.dat atomic replace</text>
+    </g>
+  </g>
+</svg>
