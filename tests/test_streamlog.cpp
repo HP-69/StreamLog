@@ -5,6 +5,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -13,11 +14,15 @@
 #include "streamlog/client.hpp"
 #include "streamlog/crc32.hpp"
 #include "streamlog/file.hpp"
+#include "streamlog/log.hpp"
 #include "streamlog/offset_store.hpp"
 #include "streamlog/partition.hpp"
+#include "streamlog/protocol.hpp"
 #include "streamlog/record.hpp"
 #include "streamlog/segment.hpp"
 #include "streamlog/server.hpp"
+#include "streamlog/server_config.hpp"
+#include "streamlog/socket.hpp"
 
 using namespace streamlog;
 namespace fs = std::filesystem;
@@ -99,6 +104,67 @@ TEST(Bytes, IntegersAreBigEndian) {
 TEST(Bytes, ReadingPastTheEndThrows) {
     ByteReader reader("abc");
     EXPECT_THROW(reader.get<std::uint32_t>(), std::out_of_range);
+}
+
+TEST(Bytes, ExpectEndRejectsLeftoverData) {
+    ByteReader reader("ab");
+    reader.get<std::uint8_t>();
+    EXPECT_THROW(reader.expect_end(), std::invalid_argument);
+    reader.get<std::uint8_t>();
+    EXPECT_NO_THROW(reader.expect_end());
+}
+
+// --- Server configuration ----------------------------------------------------
+
+using ConfigTest = TempDirTest;
+
+TEST_F(ConfigTest, ExampleFileMatchesTheBuiltInDefaults) {
+    // Start from different values to prove that the file sets every option.
+    ServerConfig config = parse_server_args(
+        {"--host", "1.2.3.4", "--port", "1", "--data-dir", "x", "--max-segment-bytes", "1",
+         "--flush-interval-ms", "1", "--log-level", "error"});
+    config.load_file("config.example");  // tests run from the project directory
+
+    const ServerConfig defaults;
+    EXPECT_EQ(config.host, defaults.host);
+    EXPECT_EQ(config.port, defaults.port);
+    EXPECT_EQ(config.log_level, defaults.log_level);
+    EXPECT_EQ(config.broker.data_dir, defaults.broker.data_dir);
+    EXPECT_EQ(config.broker.max_segment_bytes, defaults.broker.max_segment_bytes);
+    EXPECT_EQ(config.broker.flush_interval, defaults.broker.flush_interval);
+}
+
+TEST_F(ConfigTest, CommandLineWinsOverTheFile) {
+    const fs::path path = dir_ / "streamlog.conf";
+    write_file_atomically(path, "# comment\r\n\r\n  port = 1000 \r\nlog-level=debug\r\n");
+
+    const ServerConfig config = parse_server_args({"--port", "2000", "--config", path.string()});
+    EXPECT_EQ(config.port, 2000);
+    EXPECT_EQ(config.log_level, LogLevel::Debug);
+}
+
+TEST_F(ConfigTest, MistakesAreRejected) {
+    const std::vector<std::vector<std::string>> mistakes = {
+        {"--port"},     {"--port", "65536"},      {"--port", "12abc"},
+        {"port", "1"},  {"--unknown", "1"},       {"--flush-interval-ms", "0"},
+        {"--host", ""}, {"--log-level", "loud"},
+    };
+    for (const auto& args : mistakes) {
+        EXPECT_THROW(parse_server_args(args), std::invalid_argument) << args[0];
+    }
+    EXPECT_THROW(parse_server_args({"--config", (dir_ / "missing").string()}), std::runtime_error);
+}
+
+TEST_F(ConfigTest, FileErrorsNameTheLine) {
+    const fs::path path = dir_ / "streamlog.conf";
+    write_file_atomically(path, "port = 1000\nnonsense\n");
+    try {
+        parse_server_args({"--config", path.string()});
+        FAIL() << "expected an exception";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("streamlog.conf:2:"), std::string::npos)
+            << error.what();
+    }
 }
 
 // --- File helpers ------------------------------------------------------------
@@ -279,7 +345,7 @@ TEST_F(PartitionTest, RestartRebuildsIndexAcrossSegments) {
     Partition reopened(dir_, 8192);
     EXPECT_EQ(reopened.segment_count(), segments);
     EXPECT_EQ(reopened.end_offset(), 1000u);
-    for (std::uint64_t offset : {0, 99, 100, 101, 555, 999}) {
+    for (std::uint64_t offset : {0u, 99u, 100u, 101u, 555u, 999u}) {
         EXPECT_EQ(reopened.fetch(offset, 1, kNoLimit).records.at(0).payload,
                   "message-" + std::to_string(offset));
     }
@@ -449,6 +515,24 @@ TEST_F(BrokerTest, OffsetsAreFlushedPeriodically) {
     EXPECT_TRUE(fs::exists(dir_ / "offsets.dat"));
 }
 
+TEST_F(BrokerTest, CommittedOffsetsNeverPointPastRecoveredData) {
+    {
+        Broker broker({.data_dir = dir_});
+        broker.create_topic("orders", 2);
+        for (int i = 0; i < 3; ++i) broker.produce("orders", 0, "x");
+        for (int i = 0; i < 3; ++i) broker.produce("orders", 1, "x");
+        broker.commit_offset({"billing", "orders", 0}, 3);
+        broker.commit_offset({"billing", "orders", 1}, 3);
+    }
+    // A power failure that lost the last record of partition 0 but not the commit.
+    const fs::path log = dir_ / "orders" / "0" / Segment::file_name(0);
+    fs::resize_file(log, fs::file_size(log) - 1);
+
+    Broker broker({.data_dir = dir_});
+    EXPECT_EQ(broker.committed_offset({"billing", "orders", 0}), 2u);
+    EXPECT_EQ(broker.committed_offset({"billing", "orders", 1}), 3u);
+}
+
 TEST_F(BrokerTest, DataDirectoryCannotBeSharedByTwoBrokers) {
     Broker broker({.data_dir = dir_});
     EXPECT_THROW(Broker({.data_dir = dir_}), std::runtime_error);
@@ -469,6 +553,8 @@ protected:
         TempDirTest::TearDown();
     }
     Client connect() { return Client("127.0.0.1", server_->port()); }
+    // For sending bytes that Client would never send.
+    Socket connect_raw() { return Socket::connect("127.0.0.1", server_->port()); }
 
     std::optional<Broker> broker_;
     std::optional<Server> server_;
@@ -520,6 +606,79 @@ TEST_F(ServerTest, ServesManyClientsAtOnce) {
     for (auto& thread : threads) thread.join();
     EXPECT_EQ(broker_->fetch("orders", 0, 0, 1).end_offset, 800u);
     EXPECT_EQ(broker_->fetch("orders", 1, 0, 1).end_offset, 800u);
+}
+
+TEST_F(ServerTest, FramesMayArriveOneByteAtATime) {
+    connect().create_topic("orders", 1);
+    ByteWriter request;
+    request.put_string("orders");
+    request.put(std::uint32_t{0});
+    request.put_blob("slow");
+    ByteWriter frame;
+    frame.put(static_cast<std::uint32_t>(1 + request.data().size()));
+    frame.put(static_cast<std::uint8_t>(Opcode::Produce));
+    frame.put_raw(request.data());
+
+    Socket socket = connect_raw();
+    for (char byte : frame.data()) socket.send_all({&byte, 1});
+    EXPECT_EQ(receive_frame(socket).value().type, static_cast<std::uint8_t>(Status::Ok));
+    EXPECT_EQ(connect().fetch("orders", 0, 0, 1).records.at(0).payload, "slow");
+}
+
+TEST_F(ServerTest, InvalidFrameLengthDropsOnlyThatClient) {
+    Client healthy = connect();
+    healthy.create_topic("orders", 1);
+    for (std::uint32_t length : {std::uint32_t{0}, std::uint32_t{kMaxFrameSize + 1}, UINT32_MAX}) {
+        ByteWriter prefix;
+        prefix.put(length);
+        Socket socket = connect_raw();
+        socket.send_all(prefix.data());
+        char byte;
+        EXPECT_EQ(socket.receive_all(&byte, 1), 0u) << "length " << length;
+    }
+    EXPECT_EQ(healthy.produce("orders", 0, "x"), 0u);
+}
+
+TEST_F(ServerTest, MalformedRequestsAreRejectedWithoutSideEffects) {
+    connect().create_topic("orders", 1);
+    ByteWriter produce;
+    produce.put_string("orders");
+    produce.put(std::uint32_t{0});
+    produce.put_blob("x");
+    const std::string valid = produce.data();
+
+    Socket socket = connect_raw();
+    auto send = [&](std::uint8_t opcode, std::string_view payload) {
+        send_frame(socket, opcode, payload);
+        return static_cast<Status>(receive_frame(socket).value().type);
+    };
+    const auto opcode = static_cast<std::uint8_t>(Opcode::Produce);
+    for (std::size_t size = 0; size < valid.size(); ++size) {
+        EXPECT_EQ(send(opcode, valid.substr(0, size)), Status::BadRequest) << "size " << size;
+    }
+    EXPECT_EQ(send(opcode, valid + "!"), Status::BadRequest);
+    EXPECT_EQ(send(99, ""), Status::BadRequest);
+    EXPECT_EQ(broker_->fetch("orders", 0, 0, 1).end_offset, 0u);
+    EXPECT_EQ(send(opcode, valid), Status::Ok);  // the connection still works
+}
+
+TEST_F(ServerTest, SurvivesClientsThatDisconnectAbruptly) {
+    Client healthy = connect();
+    healthy.create_topic("orders", 1);
+    healthy.produce("orders", 0, std::string(kMaxPayloadSize, 'x'));
+
+    ByteWriter fetch;
+    fetch.put_string("orders");
+    fetch.put(std::uint32_t{0});
+    fetch.put(std::uint64_t{0});
+    fetch.put(std::uint32_t{1});
+    for (int i = 0; i < 20; ++i) {
+        // One leaves in the middle of a request, one before reading its response.
+        connect_raw().send_all(std::string_view("\0\0", 2));
+        Socket socket = connect_raw();
+        send_frame(socket, static_cast<std::uint8_t>(Opcode::Fetch), fetch.data());
+    }
+    EXPECT_EQ(healthy.produce("orders", 0, "still works"), 1u);
 }
 
 TEST_F(ServerTest, ShutdownDisconnectsIdleClients) {

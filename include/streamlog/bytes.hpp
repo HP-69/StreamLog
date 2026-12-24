@@ -75,6 +75,12 @@ public:
 
     bool empty() const { return data_.empty(); }
 
+    // Call after the last field: leftover bytes mean the sender disagrees about
+    // the format.
+    void expect_end() const {
+        if (!empty()) throw std::invalid_argument("unexpected data after the last field");
+    }
+
 private:
     std::string_view data_;
 };
